@@ -16,6 +16,9 @@ let db: any;
 let deps: any;
 let tmp = '';
 let W = '';
+/** What the fake Minerva answers, and what she was asked. */
+let minerva: (items: string) => unknown = () => ({ items: [] });
+const asked: string[] = [];
 const T: Record<string, string> = {};
 const ID: Record<string, string> = {};
 const A = (p = '') => `/api/worlds/${W}${p}`;
@@ -44,7 +47,13 @@ async function reads(token: string, pid: string, words: string): Promise<string>
 
 before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alx-locks-'));
-  const made = createApp({ noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0' } });
+  const made = createApp({ noScheduler: true, dataDir: path.join(tmp, 'data'), vaultsDir: path.join(tmp, 'vaults'), env: { ALX_ADMIN_TABLE_LOGIN: '1', ALX_RATE_LIMIT: '0', ALX_MODEL_CHAT_URL: 'http://fake.test/v1', ALX_MODEL_CHAT_MODEL: 'fake' },
+    fetch: (async (u: any, init?: any) => {
+      if (!String(u).startsWith('http://fake.test/')) return fetch(u, init);
+      const q = JSON.parse(init?.body ?? '{}').messages?.at(-1)?.content ?? '';
+      asked.push(q);
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: JSON.stringify(minerva(q)) }, finish_reason: 'stop' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch });
   db = made.deps.db;
   deps = made.deps;
   server = made.app.listen(0);
@@ -286,4 +295,70 @@ test('Locks_Reveal: a player shows their own page to everyone and hides it again
   const k = await reads(T.kit, two.id, 'bargain');
   assert.ok(k.includes('seven years') && !k.includes('ZQXGM'));
   assert.ok(!(await reads(T.jess, two.id, 'bargain')).includes('ZQXDEAL'));
+});
+
+test('Locks_Suggest: Minerva suggests what one player could read; only the GM sees it, and nothing is shared until approved', async () => {
+  const diary = await page('Notes/Jess diary.md', 'ZQXDIARY Jess burned the mill.\n\n> [!secret]\n> ZQXDEEPER the mill was a trap', 'gm', 'Jess diary');
+  const plan = await page('Notes/Kit plan.md', 'ZQXPLAN Kit dies in act three.', 'gm', 'Kit plan');
+  const broker = await page('Notes/Jess price.md', 'ZQXBROKER Jess is worth a crown', 'broker', 'Jess price');
+  const open = await page('People/Mill.md', 'A burned mill.\n\n> [!secret]\n> ZQXPART Kit still has the key', 'party', 'Mill');
+  await page('Notes/Tides.md', 'ZQXTIDES nobody in particular', 'gm', 'Tides');
+  // Answers by title, so the order does not matter. It also names a player who is not there.
+  minerva = (q) => ({ items: [...q.matchAll(/Item (\d+): .*?"(.*?)"/g)].map((m) => ({ n: Number(m[1]), share: m[2] === 'Jess diary' || m[2] === 'Mill', players: m[2] === 'Mill' ? [pOf(q, 'Kit'), 'P9'] : [pOf(q, 'Jess')], why: 'ZQXWHY they did it' })) });
+  const pOf = (q: string, name: string) => new RegExp(`(P\\d+): ${name}`).exec(q)![1];
+  const settle = async () => { for (let i = 0; i < 100; i++) { const s = await ok('GET', A('/locks/suggest'), T.gm); if (!s.busy) return s; await new Promise((r) => setTimeout(r, 20)); } throw new Error('still busy'); };
+  const look = async () => { const a = await ok('POST', A('/locks/suggest/look'), T.gm); return { ...a, ...(await settle()) }; };
+  for (const who of ['jess', 'kit', 'visitor']) for (const [m, u] of [['GET', '/locks/suggest'], ['GET', '/locks/suggest/candidates'], ['POST', '/locks/suggest/look']]) assert.equal((await call(m, A(u), T[who], m === 'POST' ? {} : undefined)).status, 403, `${who} ${u}`);
+
+  const events: any[] = [];
+  const stop = deps.hub.tap((_w: string, type: string, _data: unknown, aud: any) => events.push({ type, toPlayer: aud?.({ role: 'player', accountId: ID.jess }) }));
+  let s = await look();
+  stop();
+  assert.ok(events.some((e) => e.type === 'locks') && events.every((e) => !e.toPlayer), 'players do not even hear that something was suggested');
+  const all = asked.join('\n');
+  assert.ok(/ZQXDIARY/.test(all) && /ZQXPLAN/.test(all) && /ZQXPART/.test(all));
+  assert.ok(!/ZQXDEEPER|ZQXBROKER|ZQXTIDES/.test(all), 'never what is hidden deeper, a broker page, or what names nobody');
+  const of = (title: string) => s.cards.find((c: any) => c.title === title);
+  assert.deepEqual([of('Jess diary').players, of('Jess diary').part, of('Mill').players, of('Mill').part], [[ID.jess], false, [ID.kit], true]);
+  assert.equal(of('Kit plan'), undefined, 'what she says no to is no card');
+  assert.ok(!/ZQXDEEPER/.test(JSON.stringify(s)), 'the GM reads the same words the player would');
+  for (const who of ['jess', 'kit', 'visitor']) for (const pg of [diary, plan, open, broker]) assert.ok(!/ZQX(DIARY|PLAN|PART|WHY|BROKER)/.test(await reads(T[who], pg.id, 'mill')), `${who} sees nothing of it`);
+
+  const n = asked.length;
+  assert.equal((await look()).reading, 0);
+  assert.equal(asked.length, n, 'nothing is read twice');
+  const yes = (c: any, players: string[], token = T.gm, h = {}) => call('POST', A(`/locks/suggest/${c.id}/approve`), token, { players }, h);
+  assert.equal((await yes(of('Jess diary'), [ID.jess], T.jess)).status, 403, 'a player cannot approve');
+  assert.equal((await yes(of('Jess diary'), [ID.jess], T.gm, { 'x-alexandria-caller': 'model' })).status, 403, 'nor can an assistant');
+  assert.equal((await yes(of('Jess diary'), [])).status, 400);
+  assert.equal((await yes(of('Jess diary'), [ID.visitor])).status, 400);
+
+  // The text changes after she read it: approving shares nothing.
+  const card = of('Jess diary');
+  await page('Notes/Jess diary.md', 'ZQXDIARY Jess burned the mill. ZQXNEW and Kit never knew.', 'gm', 'Jess diary');
+  assert.ok([404, 409].includes((await yes(card, [ID.jess])).status));
+  assert.ok(!/ZQX(DIARY|NEW)/.test(await reads(T.jess, diary.id, 'mill')));
+  s = await look();
+  assert.equal((await yes(of('Jess diary'), [ID.jess])).status, 200);
+  assert.ok(/ZQXDIARY/.test(await reads(T.jess, diary.id, 'mill')));
+  assert.ok(!/ZQX(DIARY|NEW)/.test(await reads(T.kit, diary.id, 'mill')));
+
+  // Denied: not suggested again, to her own tool either, until it changes.
+  await ok('POST', A(`/locks/suggest/${of('Mill').id}/deny`), T.gm);
+  s = await look();
+  assert.equal(of('Mill'), undefined);
+  assert.ok(!/ZQXPART/.test((await call('GET', A('/locks/suggest/candidates'), T.gm)).text));
+  await page('People/Mill.md', 'A burned mill.\n\n> [!secret]\n> ZQXPART Kit still has the iron key', 'party', 'Mill');
+  s = await look();
+  assert.equal((await yes(of('Mill'), [ID.kit])).status, 200);
+  assert.ok(/ZQXPART/.test(await reads(T.kit, open.id, 'key')));
+  assert.ok(!/ZQXPART/.test(await reads(T.jess, open.id, 'key')));
+  assert.deepEqual((await settle()).cards, []);
+
+  // An answer that makes no sense makes no card, and the GM hears that.
+  await page('Notes/Jess dream.md', 'ZQXDREAM Jess dreams of salt', 'gm', 'Jess dream');
+  minerva = () => 'no';
+  s = await look();
+  assert.deepEqual(s.cards, []);
+  assert.match(s.problem, /could not be read/);
 });

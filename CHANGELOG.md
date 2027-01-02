@@ -6,6 +6,8 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Minerva suggests which hidden pages and parts could go to which player, and the Game Master approves or keeps each one
+  hidden ([docs/LOCKS.md](docs/LOCKS.md#let-minerva-find-what-to-share))
 - Player-only info, in the Base System ([docs/LOCKS.md](docs/LOCKS.md)): give a hidden part of a page (a LegendKeeper secret,
   a secret block, a hidden fact) or a whole page to one player, kept through every sync; players set a PIN to read theirs
   from a guest account, and can show a note to everyone and hide it again

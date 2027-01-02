@@ -22,4 +22,7 @@ export interface Thing {
 export interface GmView { things: Thing[]; owned: { pageId: string; title: string | null; ownerId: string; owner: string; inside: boolean; revealed: boolean }[]; given: Given[]; pins: string[] }
 /** One hidden part of a page, given to one player. `lost`: it changed so much at its source that it can't be told which it is. */
 export interface Given { id: string; pageId: string; title: string | null; accountId: string; name: string; label: string; lost: boolean; revealed: boolean; open: boolean }
+/** What Minerva suggests to share: each card is approved or denied by the GM. `may`: who can read it at all. */
+export interface Suggestion { id: string; pageId: string; title: string; part: boolean; text: string; more: boolean; why: string; players: string[]; may: string[] }
+export interface Suggestions { busy: boolean; problem: string; ready: boolean; cards: Suggestion[] }
 export interface PageParts { page: { id: string; title: string }; parts: { key: string; label: string; text: string; players: string[]; revealed: boolean }[]; closedTo: string[]; lost: { id: string; label: string; name: string }[] }
