@@ -143,8 +143,8 @@ export function mountSuggest(r: Router, d: Deps, give: { part(res: Response, pg:
   const openSources = (w: string) => new Set(all<any>(db, "SELECT id FROM sources WHERE world_id = ? AND COALESCE(audience, 'auto') <> 'gm'", w).map((x) => x.id as string));
   /** A page of an old copy (its source was removed) or of a closed source, or one that is only listed so far. */
   const shut = (pg: any, sources: Set<string>) => (pg.source_id ? !sources.has(pg.source_id) : !!pg.external_id) || pg.depth === 'index';
-  /** The GM's own words, or next to none. */
-  const held = (it: Item) => !!it.part?.gmNote || GM_LINE.test(it.text) || GM_LINE.test(String(it.page.title)) || NOT_KNOWN.test(it.text) || it.text.length > LONGEST
+  /** The GM's own words, next to none, or a "(hidden)" where a link leads to a hidden page, which hints at it. */
+  const held = (it: Item) => !!it.part?.gmNote || GM_LINE.test(it.text) || GM_LINE.test(String(it.page.title)) || NOT_KNOWN.test(it.text) || it.text.includes('(hidden)') || it.text.length > LONGEST
     || it.text.replace(/^#+\s.*$/gm, '').trim().length < 12;
   const fits = (it: Item | null, sources: Set<string>): it is Item => !!it && !shut(it.page, sources) && !held(it);
   const lastOf = (p: string) => p.split('/').slice(0, -1).pop()?.trim() ?? '';

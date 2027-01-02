@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS page_parts_page ON page_parts (page_id);
 CREATE INDEX IF NOT EXISTS page_parts_world ON page_parts (world_id, account_id);
 `;
 
-export interface Part { key: string; blockId: string | null; print: string; heading: string; label: string; text: string; blocks: Block[]; /** It says itself that it is a note for the GM. */ gmNote: boolean }
+export interface Part { key: string; blockId: string | null; print: string; heading: string; label: string; text: string; blocks: Block[]; /** It says itself that it is a note for the GM. */ gmNote: boolean; /** A box of facts: each block is one fact. */ facts: boolean }
 export interface PartRow { id: string; page_id: string; account_id: string; block_id: string | null; print: string; heading: string; label: string; revealed: number }
 
 const words = (c: Inline[] | undefined) => (c ?? []).map((x) => x.text ?? x.mention?.text ?? x.mention?.name ?? '').join('').trim();
@@ -68,18 +68,18 @@ export function hiddenParts(pg: { visibility?: unknown; blocks?: unknown; proper
   const lvl = normLevel(pg.visibility as string);
   if (lvl === 'classified' || lvl === 'broker') return [];
   const out: Part[] = [];
-  const add = (blockId: string | null, heading: string, raw: Block[]) => {
+  const add = (blockId: string | null, heading: string, raw: Block[], isFacts = false) => {
     const blocks = unlabel(raw);
     const text = blocksText(blocks).replace(/\s+/g, ' ').trim();
     const print = printOf(raw);
     const key = blockId ? `b:${blockId}` : `p:${print}`;
     if (!blocks.length || out.some((p) => p.key === key)) return;
-    out.push({ key, blockId, print, heading, label: (heading || text || 'A picture').slice(0, 80), text: text.slice(0, 400), blocks, gmNote: GM_HEADING.test(heading) || isGmNote(raw) });
+    out.push({ key, blockId, print, heading, label: (heading || text || 'A picture').slice(0, 80), text: text.slice(0, 400), blocks, gmNote: GM_HEADING.test(heading) || isGmNote(raw), facts: isFacts });
   };
   const facts = (groups: PropertyGroup[]) => {
     for (const g of Array.isArray(groups) ? groups : []) {
       if (groupLevel(g) !== 'gm' || !g.rows?.length) continue;
-      add(null, g.title ?? '', g.rows.map((r) => ({ kind: 'paragraph', content: [...(r.key ? [{ text: `${r.key}: `, bold: true } as Inline] : []), ...(r.value ?? [])] })));
+      add(null, g.title ?? '', g.rows.map((r) => ({ kind: 'paragraph', content: [...(r.key ? [{ text: `${r.key}: `, bold: true } as Inline] : []), ...(r.value ?? [])] })), true);
     }
   };
   const walk = (list: Block[], above: Level | null) => {
@@ -150,7 +150,8 @@ function shown(p: Part, title: string, variant: string, hidden: IsHidden): Block
   const [first, ...rest] = p.blocks;
   // A first heading like "Secret" would hide the rest from any player: it is only the part's name here.
   const blocks = first?.kind === 'heading' ? [{ kind: 'paragraph', content: first.content.map((c) => ({ ...c, bold: true })) } as Block, ...rest] : p.blocks;
-  const children = blocksFor(blocks, 'player', hidden);
+  // "Lineage: (hidden)" tells them there is something to hide: a fact that leads to a hidden page is left out.
+  const children = blocksFor(blocks, 'player', hidden).filter((b) => !(p.facts && b.kind === 'paragraph' && b.content.some((x) => x.text === '(hidden)')));
   return children.length ? { kind: 'callout', variant, title: [{ text: title }], children } : null;
 }
 

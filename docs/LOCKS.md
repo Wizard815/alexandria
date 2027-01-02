@@ -38,6 +38,8 @@ She is strict on purpose, because a wrong suggestion costs a secret and a missed
 - broker and classified pages, and anything hidden deeper inside a part;
 - what calls itself a note for the Game Master (a heading such as "GM only" or "GM note"), and text that says what the
   character does not know, what is still to be decided, or what someone plans;
+- text with a link to a page that player can't read, because "(hidden)" in its place is a hint. In a box of hidden facts only
+  that fact is left out, also when you give the box by hand;
 - another character's page. A page with a player's name in its title, or inside their page, is offered to them alone.
 
 What is left she reads in full, and reads a second time only to look for reasons not to share it. She reads up to 24 things at
