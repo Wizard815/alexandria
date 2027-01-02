@@ -1,6 +1,10 @@
 {
   "note": "Written by node scripts/addons/versions.mjs --write. Raise an addon's version when its code changes.",
   "addons": {
+    "accessibility-kit": {
+      "version": "1.0.0",
+      "sha": "836331e8443a683049b168726ce0c8de59e0b17e6356e8504ad7f04ebee5cf3e"
+    },
     "audit-log": {
       "version": "1.0.2",
       "sha": "6f9ec455cd2d27ca60d95c5e6a7d158f2b5f6a4c290f15b7905f60309e2f2a67"
@@ -38,8 +42,8 @@
       "sha": "ab66c8cd7358a1d7810ddbc1dd435ef1f8fe4a09c9d117d4ff346820d194b146"
     },
     "encounters": {
-      "version": "1.0.1",
-      "sha": "194eba74fc4c0a127a508547669a5aa5889a9fa7655b8c6544a9dc688ae8d875"
+      "version": "1.0.2",
+      "sha": "bd90afb880a47aac999719dbf6968b6dba7e01834bf266c5024ab7c656f8de56"
     },
     "foundry": {
       "version": "1.0.1",

@@ -29,8 +29,8 @@ try {
   const dream = await mk('People/A strange dream.md', 'You remember the lighthouse burning. You lit it.');
   const inn = await mk('Places/The Rusty Anchor.md', 'A low room that smells of tar. Somebody carved letters under the bar.');
   const ilva = await mk('People/Ilva the sailor.md', 'A quiet sailor who never talks about home.\n\n> [!secret] What she knows\n> There is salt in her veins, and the sea wants it back.\n\n> [!secret]\n> The captain sold her. She must not learn this yet.');
-  const bell = await mk('People/The drowned bell.md', 'Jessamine rang the bell under the water when she was nine, and something rang back. She has told nobody.', 'gm');
-  const fall = await mk('Plans/The fall.md', 'Later, Jessamine is betrayed by the harbour master. She must not know.', 'gm');
+  const bell = await mk('People/Jessamine and the drowned bell.md', 'Jessamine rang the bell under the water when she was nine, and something rang back. She has told nobody.', 'gm');
+  const fall = await mk('Plans/The fall of Jessamine.md', 'Later, Jessamine is betrayed by the harbour master. She must not know.', 'gm');
   const inv = await api('POST', `${A}/invites`, gmT, { role: 'guest' });
   await api('POST', '/api/join', undefined, { code: inv.code, username: 'visitor', password: 'visitor pass 123' });
 
@@ -76,8 +76,16 @@ try {
   await gm.screenshot({ path: path.join(OUT, 'gm-for-one-player.png') });
   // Minerva suggests what could be shared; the GM says yes or no.
   const box = gm.getByTestId('suggest');
+  // What the notes call a player.
+  await box.getByText('Names in your notes').click();
+  await box.getByLabel('Other names for Jessamine').fill('Salt Jess, The Heron');
+  await box.getByTestId('notes-names').locator('button:enabled').click();
+  await gm.waitForFunction(() => !document.querySelector('[data-testid="notes-names"] button:enabled'));
+  await box.getByTestId('notes-names').getByLabel('Other names for Jessamine').waitFor();
+  ok((await api('GET', `${A}/locks/suggest`, gmT)).people.some((x) => x.also.includes('The Heron')), 'the GM adds the names a player goes by');
+  await gm.screenshot({ path: path.join(OUT, 'gm-names-in-notes.png') });
   await box.getByRole('button', { name: 'Ask Minerva' }).click();
-  const card = box.getByTestId('suggestion').filter({ hasText: 'The drowned bell' });
+  const card = box.getByTestId('suggestion').filter({ hasText: 'the drowned bell' });
   await card.waitFor();
   ok(!(await box.innerText()).includes('The fall'), 'Minerva suggests a memory and leaves a plan alone');
   const jessReads = async (id) => (await fetch(`${base}${A}/library/pages/${id}`, { headers: { Authorization: `Bearer ${jessT}` } })).status;

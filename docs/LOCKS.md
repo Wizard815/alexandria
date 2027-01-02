@@ -20,18 +20,34 @@ stay hidden until you give them too.
 
 ### Let Minerva find what to share
 
-On **Locks & finds**, under **For one player**, press **Ask Minerva**. She reads hidden pages and hidden parts that seem to be
-about a player's character: they name them, sit inside their page, or their page speaks of them. What the character already
-knows or owns becomes a card for you, with why, and the exact words that player would read.
+On **Locks & finds**, under **For one player**, press **Ask Minerva**. She reads hidden pages and hidden parts that seem to
+belong to one player, and what their character already knows or owns becomes a card for you, with why, and the exact words
+that player would read.
 
 - **Share with …** gives it, as if you had done it by hand. Press another name first to give it to someone else.
 - **Keep it hidden** and she won't suggest it again, unless the text changes.
+- **Names in your notes**: she finds a player's pages by their character's name and their own. If your notes call them
+  something else, add it here. It also tells you which players have no page under any of their names.
 
 Nothing is shared until you press it, and players never see that there was a suggestion. If the text changed after she read it,
-nothing is shared and you can ask again. She never reads broker or classified pages, or anything hidden deeper inside a part.
-She reads up to 24 things at a time. She can misjudge, so read the words before you share them.
+nothing is shared and you can ask again.
 
-You can also ask in her chat, such as "which hidden pages could I share with the players?" She then asks for your approval there.
+She is strict on purpose, because a wrong suggestion costs a secret and a missed one costs nothing. These are never suggested:
+
+- pages of a source whose audience is **GM only**, or whose source you removed (an old copy), and pages that are only listed;
+- broker and classified pages, and anything hidden deeper inside a part;
+- what calls itself a note for the Game Master (a heading such as "GM only" or "GM note"), and text that says what the
+  character does not know, what is still to be decided, or what someone plans;
+- text with a link to a page that player can't read, because "(hidden)" in its place is a hint. In a box of hidden facts only
+  that fact is left out, also when you give the box by hand;
+- another character's page. A page with a player's name in its title, or inside their page, is offered to them alone.
+
+What is left she reads in full, and reads a second time only to look for reasons not to share it. She reads up to 24 things at
+a time. She can still misjudge, and a small chat model does so more often, so read the words before you share them. Anything
+she leaves alone you can still give by hand.
+
+You can also ask in her chat, such as "which hidden pages could I share with the players?" She offers what passed here, and
+asks for your approval there.
 
 ### What the player can do
 

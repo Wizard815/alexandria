@@ -93,7 +93,7 @@ plus an MCP endpoint for AI apps. Base URL: your server, e.g.
 | Spells | `/spells/*`: the Codex (search every field), mana, spell crafting; see [SPELLS.md](SPELLS.md) |
 | Compendium | `GET /compendium?q=&kind=&source=&sourceType=&text=1`, `GET /compendium/sources`, `GET /compendium/entry/:id`, `POST /compendium/match`: everything the world has, from every source; see [COMPENDIUM.md](COMPENDIUM.md) |
 
-A check-in from `PUT /live/presence` lasts 3 minutes (`ALX_PRESENCE_TTL_MS`). An open `GET /events` stream from the same person renews it on every keep-alive ping, so a client stays checked in while its stream is open; a client without a stream must check in again before it runs out. Stale check-ins are dropped from `GET /live`, the glance, pre-flight and the table chat session.
+A check-in from `PUT /live/presence` lasts 3 minutes (`ALX_PRESENCE_TTL_MS`). An open `GET /events` stream from the same person renews it on every keep-alive ping, so a client stays checked in while its stream is open; a client without a stream must check in again before it runs out. Stale check-ins are dropped from `GET /live`, the glance, pre-flight and the table chat session. A player or guest checking in opens the table chat when nothing runs and no recap is waiting; the GM checking in alone doesn't.
 
 ### Information broker (`/api/worlds/:world/broker`)
 
@@ -371,7 +371,8 @@ A locked page is stored GM only whatever its source or an edit says, and opens t
 | `GET /parts[/:pid]`, `PUT /parts/:pid`, `DELETE /parts/given/:id` | The hidden parts of pages; `{key, players}` who reads one (GM) |
 | `GET /suggest`, `POST /suggest/look` | What Minerva suggests to share, as cards; have her read more, in the background (GM) |
 | `POST /suggest/:id/approve`, `POST /suggest/:id/deny` | `{players}`: give it to them; or don't suggest it again (GM, never an assistant) |
-| `GET /suggest/candidates` | Hidden things that seem to be about a player's character, for an assistant to judge (GM) |
+| `GET /suggest/candidates` | The same suggestions for an assistant, and how many things are not read yet (GM) |
+| `PUT /suggest/names/:accountId` | `{names}`: what else a player is called in the GM's notes (GM) |
 | `POST /reveal` | `{pageId \| partId, on}`: its player (or the GM) shows it to everyone, or hides it again |
 | `PUT/DELETE /pin`, `DELETE /pins/:aid` | The player's own PIN; forget a player's PIN (GM) |
 | `POST /people/:aid/open` | `{pin}`: that player's pages, in this answer only |

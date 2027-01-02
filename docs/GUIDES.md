@@ -46,6 +46,7 @@ Every guide in one place, grouped by who reads it. Start with the
 | [Random tables](RANDOM_TABLES.md) | Your own tables and card decks |
 | [Tavern games](TAVERN.md) | Dice, cards and a wheel with NPC gamblers; casinos and taverns |
 | [Safety tools](SAFETY_TOOLS.md) | Session zero, lines and veils, the anonymous Pause |
+| [Accessibility and focus](ACCESSIBILITY.md) | Fonts, colours, bigger buttons, captions, more time, a plain table screen |
 | [Play-by-post](PLAY_BY_POST.md) | Scenes between sessions, with turns and Discord |
 | [Encounter dry run](ENCOUNTER_DRY_RUN.md) | How hard a fight is, and the battle simulator: compare versions of a creature and watch fights on a map |
 | [Atlas import](ATLAS_IMPORT.md) | Azgaar and Watabou map files into Travel |

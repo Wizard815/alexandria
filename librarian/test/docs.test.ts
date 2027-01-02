@@ -15,7 +15,7 @@ const { createApp } = await import('../src/app.ts');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'dist-split', 'data', '.git', 'target', 'gen', 'screenshots', 'vaults', 'LegendKeeperMCP']);
 /** Old plans and history: true when written, not kept up to date. */
-const OLD = /^(CHANGELOG|PLAN|TODO|Spell_Plan)\.md$|^docs\/releases\/|^librarian\/MCP_MODULE_SYSTEM\.md$|^library\//;
+const OLD = /^(CHANGELOG|PLAN|TODO|Spell_Plan)\.md$|^docs\/releases\/|^library\//;
 
 function files(dir: string, want: RegExp): string[] {
   const out: string[] = [];

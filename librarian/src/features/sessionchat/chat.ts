@@ -6,6 +6,7 @@
 import type { Share } from './share.ts';
 import { type DB, all, one, run } from '../../core/db.ts';
 import { prunePresence } from '../../core/presence.ts';
+import { recapWaiting } from '../../core/recapwait.ts';
 import { DEFAULT_SETTINGS } from '../../core/policy.ts';
 import type { Role, Viewer } from '../../core/policy.ts';
 import { HttpError, id, now, parseJson } from '../../core/util.ts';
@@ -37,7 +38,9 @@ export function readable(v: Viewer): Channel[] { return CHANNELS.filter((c) => c
 /**
  * The session chats belong to: the one the GM started, else the recording
  * session or the people checked in on /live. Starts one by itself only when
- * something is going on that began after the last chat session ended.
+ * something is going on that began after the last chat session ended: a
+ * recording, or a player or guest checking in. The GM checking in alone
+ * starts nothing, nor does a check-in while the last session's recap waits.
  */
 export function currentSession(db: DB, worldId: string): any | null {
   prunePresence(db, worldId);
@@ -56,8 +59,9 @@ export function currentSession(db: DB, worldId: string): any | null {
   const after = last?.ended_at ?? '';
   const audio = listSessions(db, worldId).find((s) => s.active && s.startedAt > after);
   if (audio) return startSession(db, worldId, audio.name || 'Recorded session', null, 'audio', audio.id);
-  const p = one<any>(db, 'SELECT MAX(at) AS at FROM presence WHERE world_id = ?', worldId);
-  if (p?.at && p.at > after) return startSession(db, worldId, 'Game night', null, 'live', null);
+  // since, not at: someone still checked in from the last session does not open another one.
+  const p = one<any>(db, "SELECT MAX(p.since) AS at FROM presence p JOIN members m ON m.world_id = p.world_id AND m.account_id = p.account_id WHERE p.world_id = ? AND m.role <> 'gm'", worldId);
+  if (p?.at && p.at > after && !recapWaiting(db, worldId)) return startSession(db, worldId, 'Game night', null, 'live', null);
   return null;
 }
 

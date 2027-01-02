@@ -172,9 +172,6 @@ After every sync, player copies are rebuilt:
 
 ## Not built yet
 
-- The old MCP module gateway in `src/mcp/` isn't wired in and is left out of
-  the type check. A world's Kanka, git and vault data come in through sources
-  instead.
 - Some parts of a source: see "Not imported yet" in
   [docs/MCP_SOURCES.md](docs/MCP_SOURCES.md) and each connector in
   [docs/CONNECTORS.md](../docs/CONNECTORS.md).

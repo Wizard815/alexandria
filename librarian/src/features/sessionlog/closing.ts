@@ -22,6 +22,8 @@ import { gmOnly } from '../../core/events.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { HttpError, now } from '../../core/util.ts';
 import { worldInSession } from '../bible/when.ts';
+import { recapWaiting } from '../../core/recapwait.ts';
+import { gather, resolveRange } from './api.ts';
 import { createDraft } from './drafts.ts';
 
 export const CLOSING_SCHEMA = `
@@ -30,16 +32,26 @@ export const CLOSING_SCHEMA = `
     since TEXT NOT NULL,
     chat_session_id TEXT,
     audio_session_id TEXT,
-    draft_id TEXT
+    draft_id TEXT,
+    from_at TEXT,
+    title TEXT,
+    parts INTEGER NOT NULL DEFAULT 1,
+    continuing INTEGER NOT NULL DEFAULT 0
   );
 `;
 
 export function closingMigrate(db: DB) {
   const cols = all<{ name: string }>(db, 'PRAGMA table_info(session_closing)').map((c) => c.name);
   if (!cols.includes('draft_id')) db.exec('ALTER TABLE session_closing ADD COLUMN draft_id TEXT');
+  // Carrying on with a session that waits for its recap: when its first part began, its name, how many parts it has had,
+  // and whether the next part is running (1: started, 2: something happened in it).
+  if (!cols.includes('from_at')) db.exec('ALTER TABLE session_closing ADD COLUMN from_at TEXT');
+  if (!cols.includes('title')) db.exec('ALTER TABLE session_closing ADD COLUMN title TEXT');
+  if (!cols.includes('parts')) db.exec('ALTER TABLE session_closing ADD COLUMN parts INTEGER NOT NULL DEFAULT 1');
+  if (!cols.includes('continuing')) db.exec('ALTER TABLE session_closing ADD COLUMN continuing INTEGER NOT NULL DEFAULT 0');
 }
 
-export interface Closing { ending: boolean; since: string | null; live: boolean; waitsForRecap: boolean; draftId: string | null; drafting: boolean }
+export interface Closing { ending: boolean; since: string | null; live: boolean; waitsForRecap: boolean; draftId: string | null; drafting: boolean; /** What a new session has to wait for, and the part carrying on would be. */ waiting: { title: string; nextPart: number } | null }
 export interface Closed { since: string | null; how: 'recap' | 'as-is' | 'auto'; draftId: string | null; chatSessionId: string | null; audioSessionId: string | null }
 
 export function waitsForRecap(db: DB, worldId: string): boolean {
@@ -49,7 +61,7 @@ export function waitsForRecap(db: DB, worldId: string): boolean {
 
 export function closingState(db: DB, worldId: string): Closing {
   const row = one<any>(db, 'SELECT * FROM session_closing WHERE world_id = ?', worldId);
-  return { ending: !!row, since: row?.since ?? null, live: worldInSession(db, worldId), waitsForRecap: waitsForRecap(db, worldId), draftId: row?.draft_id ?? null, drafting: drafting.has(worldId) };
+  return { ending: !!row, since: row?.since ?? null, live: worldInSession(db, worldId), waitsForRecap: waitsForRecap(db, worldId), draftId: row?.draft_id ?? null, drafting: drafting.has(worldId), waiting: recapWaiting(db, worldId) };
 }
 
 /** Recaps the model is drafting now, by world. */
@@ -68,8 +80,6 @@ export function closeSession(d: Deps, worldId: string, how: Closed['how'], draft
   return true;
 }
 
-/** A session that starts this long after the last one ended is another night, not the same one after a break. */
-const BREAK_MS = 6 * 3600_000;
 /** How long the draft waits for the last words of a recording that just stopped. */
 const LAST_WORDS_MS = 60_000;
 
@@ -87,22 +97,50 @@ function partsOf(db: DB, row: { chat_session_id?: string | null; audio_session_i
 const firstOf = (xs: string[]): string | null => (xs.length ? xs.reduce((a, b) => (a <= b ? a : b)) : null);
 const lastOf = (xs: string[]): string | null => (xs.length ? xs.reduce((a, b) => (a >= b ? a : b)) : null);
 
-/** A recording stopped or the table chat ended. Once nothing is live, the world is ending (or closes now, by the setting). */
+/** When a fight last changed, by world. Combat keeps no history, so this is how a night that was only a fight counts. */
+const fought = new Map<string, number>();
+
+/** Something was said or done at the table in this time. When in doubt yes: a recap too many is easy to approve, one too few is lost. */
+function happened(db: DB, worldId: string, from: string, to: string): boolean {
+  const any = (sql: string, ...args: string[]) => { try { return !!one(db, sql, ...args); } catch { return false; } };
+  if (any('SELECT 1 FROM sessionchat_messages WHERE world_id = ? AND at >= ? AND at <= ? AND deleted_at IS NULL', worldId, from, to)) return true;
+  if ((fought.get(worldId) ?? 0) >= Date.parse(from)) return true;
+  if (any("SELECT 1 FROM audit a JOIN members m ON m.world_id = a.world_id AND m.account_id = a.account_id WHERE a.world_id = ? AND a.at >= ? AND a.at <= ? AND m.role = 'player'", worldId, from, to)) return true;
+  try {
+    const range = resolveRange(db, worldId, { from, to });
+    if (range.sessionIds.some((sid) => heard(db, sid))) return true;
+    const g = gather(db, worldId, range);
+    return [g.playerLines, g.gmLines, g.coin, g.loot, g.broker, g.clock, g.notes, g.meetings, g.handwritten, g.moments, g.travel].some((x) => !!x?.length);
+  } catch (e: any) { console.error('session closing: looking for what happened failed', e?.message ?? e); return true; }
+}
+
+/**
+ * A recording stopped or the table chat ended. Once nothing is live, the world is ending (or closes now, by the setting).
+ * A session where nothing happened leaves everything as it was: no recap of its own, and one still waiting keeps waiting.
+ * While a recap waits nothing starts except its next part (core/recapwait.ts), so what ends then belongs to that session.
+ */
 export function sessionEnded(d: Deps, worldId: string, ids: { chat?: string | null; audio?: string | null } = {}) {
-  // The last session may still wait for its recap. A new night does not continue it: its draft stays on Recaps, and tonight gets its own.
-  const was = one<any>(d.db, 'SELECT * FROM session_closing WHERE world_id = ?', worldId);
-  if (was) {
-    const began = firstOf(partsOf(d.db, { chat_session_id: ids.chat, audio_session_id: ids.audio }).map((p) => p.from));
-    const over = lastOf(partsOf(d.db, was).map((p) => p.to)) ?? (was.since as string);
-    if (began && Date.parse(began) - Date.parse(over) > BREAK_MS) run(d.db, 'DELETE FROM session_closing WHERE world_id = ?', worldId);
+  const parts = partsOf(d.db, { chat_session_id: ids.chat, audio_session_id: ids.audio });
+  const from = firstOf(parts.map((p) => p.from));
+  const to = lastOf(parts.map((p) => p.to));
+  if (!from || !to || happened(d.db, worldId, from, to)) {
+    run(d.db, `INSERT INTO session_closing (world_id, since, chat_session_id, audio_session_id, from_at, title) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (world_id) DO UPDATE SET chat_session_id = COALESCE(excluded.chat_session_id, chat_session_id), audio_session_id = COALESCE(excluded.audio_session_id, audio_session_id),
+        from_at = MIN(COALESCE(from_at, excluded.from_at), COALESCE(excluded.from_at, from_at)),
+        title = CASE WHEN continuing = 0 THEN COALESCE(title, excluded.title) ELSE title END, continuing = CASE WHEN continuing = 0 THEN 0 ELSE 2 END`,
+    worldId, now(), ids.chat ?? null, ids.audio ?? null, from, chatTitle(d.db, ids.chat));
   }
-  run(d.db, `INSERT INTO session_closing (world_id, since, chat_session_id, audio_session_id) VALUES (?, ?, ?, ?)
-    ON CONFLICT (world_id) DO UPDATE SET chat_session_id = COALESCE(excluded.chat_session_id, chat_session_id), audio_session_id = COALESCE(excluded.audio_session_id, audio_session_id)`,
-  worldId, now(), ids.chat ?? null, ids.audio ?? null);
   if (worldInSession(d.db, worldId)) return; // the other half (chat or recording) is still on: wait for it
+  if (!one(d.db, 'SELECT 1 FROM session_closing WHERE world_id = ?', worldId)) return; // nothing happened
+  run(d.db, 'UPDATE session_closing SET parts = parts + (continuing = 2), continuing = 0 WHERE world_id = ?', worldId);
   if (!waitsForRecap(d.db, worldId)) { closeSession(d, worldId, 'auto'); return; }
   tell(d, worldId);
   draftSoon(d, worldId);
+}
+
+/** The name the GM gave the table chat's session, if any. */
+function chatTitle(db: DB, sid: string | null | undefined): string | null {
+  try { const t = sid ? one<{ title: string }>(db, 'SELECT title FROM sessionchat_sessions WHERE id = ?', sid)?.title : null; return t && t !== 'Game night' ? t : null; } catch { return null; }
 }
 
 /** Draft the recap in the background. One being written now (the first half, before a break) is finished first, then looked at again. */
@@ -125,7 +163,7 @@ async function lastWords(d: Deps, sessionId: string | null) {
   } catch { /* no audio feature */ }
 }
 
-/** The model drafts the recap of the ending session, for the GM to edit and approve: once, and again when the night went on after a break. Returns the draft id. */
+/** The model drafts the recap of the ending session, for the GM to edit and approve: once, and again when the session went on in another part. Returns the draft id. */
 export function autoDraft(d: Deps, worldId: string): Promise<string | null> {
   const busy = drafting.get(worldId);
   if (busy) return busy;
@@ -136,15 +174,12 @@ export function autoDraft(d: Deps, worldId: string): Promise<string | null> {
   if (old && (!ended || ended <= old.to_at)) return Promise.resolve(old.id as string);
   const work = (async () => {
     await lastWords(d, row.audio_session_id);
-    let title = 'Session summary';
-    try { const t = row.chat_session_id && one<{ title: string }>(d.db, 'SELECT title FROM sessionchat_sessions WHERE id = ?', row.chat_session_id)?.title; if (t && t !== 'Game night') title = t; } catch { /* no chat feature */ }
-    // This night only (from its first half on): without a start the draft would take in everything since the last published entry.
-    const from = firstOf([...partsOf(d.db, row).map((p) => p.from), ...(old ? [old.from_at as string] : [])]);
+    const base = row.title || chatTitle(d.db, row.chat_session_id) || 'Session summary';
+    const title = row.parts > 1 ? `${base} (parts 1 to ${row.parts})` : base;
+    // This session only (from its first part on): without a start the draft would take in everything since the last published entry.
+    const from = firstOf([...partsOf(d.db, row).map((p) => p.from), ...(row.from_at ? [row.from_at as string] : []), ...(old ? [old.from_at as string] : [])]);
+    // The earlier part's draft stays on Recaps next to this one, so the GM can pick.
     const did = await createDraft(d, worldId, { ...(from ? { from } : {}), ...(ended ? { to: ended } : {}) }, title, null, 'drafted when the session ended');
-    // The first half's draft goes, unless the GM worked on it or it is the better one (a model wrote it, and none answered now).
-    const was = old ? one<any>(d.db, 'SELECT * FROM sessionlog_drafts WHERE id = ?', old.id) : null;
-    const now_ = one<any>(d.db, 'SELECT used_model FROM sessionlog_drafts WHERE id = ?', did);
-    if (was && was.current_version === 1 && !was.approved_at && !was.entry_id && was.date_status !== 'accepted' && was.timeline === old.timeline && was.title === old.title && (now_?.used_model || !was.used_model)) run(d.db, 'DELETE FROM sessionlog_drafts WHERE id = ?', was.id);
     run(d.db, 'UPDATE session_closing SET draft_id = ? WHERE world_id = ?', did, worldId);
     return did;
   })().finally(() => {
@@ -159,10 +194,22 @@ export function autoDraft(d: Deps, worldId: string): Promise<string | null> {
 
 const audit = (db: DB, worldId: string, by: string, action: string, detail = '') => run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, by, action, detail.slice(0, 500), now());
 
-/** The GM signs off a recap: it is kept as approved, and a session that is ending closes. Returns whether it closed. */
+/** This draft is about the session that waits: the one drafted for it, or any other covering part of its time (an earlier part, one the GM made). */
+function aboutTheWaiting(db: DB, worldId: string, draftId: string): boolean {
+  const row = one<any>(db, 'SELECT * FROM session_closing WHERE world_id = ?', worldId);
+  if (!row) return false;
+  if (row.draft_id === draftId) return true;
+  const dr = one<{ from_at: string; to_at: string }>(db, 'SELECT from_at, to_at FROM sessionlog_drafts WHERE id = ?', draftId);
+  const parts = partsOf(db, row);
+  const from = firstOf([...parts.map((p) => p.from), ...(row.from_at ? [row.from_at as string] : [])]) ?? row.since;
+  const to = lastOf(parts.map((p) => p.to)) ?? row.since;
+  return !!dr && dr.to_at >= from && dr.from_at <= to;
+}
+
+/** The GM signs off a recap: it is kept as approved, and the session it is about closes if it was ending. Returns whether it closed. */
 export function approveDraft(d: Deps, worldId: string, draftId: string, by: string, how: 'recap' | 'as-is' = 'recap'): boolean {
   run(d.db, 'UPDATE sessionlog_drafts SET approved_at = COALESCE(approved_at, ?), updated_at = ? WHERE id = ? AND world_id = ?', now(), now(), draftId, worldId);
-  const closed = closeSession(d, worldId, how, draftId);
+  const closed = aboutTheWaiting(d.db, worldId, draftId) && closeSession(d, worldId, how, draftId);
   audit(d.db, worldId, by, 'sessionlog.approve', `${draftId}${how === 'as-is' ? ' as drafted' : ''}${closed ? ' (session closed)' : ''}`);
   return closed;
 }
@@ -189,7 +236,8 @@ const heard = (db: DB, sessionId: unknown): boolean => {
 export function startClosing(d: Deps): () => void {
   const off = d.hub.tap((w: string, type: string, data: any) => {
     try {
-      if (type === 'recording' && data?.on === false) sessionEnded(d, w, { audio: data?.sessionId ?? lastRecording(d.db, w) });
+      if (type === 'combat') fought.set(w, Date.now());
+      else if (type === 'recording' && data?.on === false) sessionEnded(d, w, { audio: data?.sessionId ?? lastRecording(d.db, w) });
       // A recording nobody stopped, closed after a long silence (audio/summary.ts), ends the session like one the GM stopped,
       // unless nobody said a word in it and no table chat is waiting: there is nothing to recap.
       else if (type === 'audio-closed' && (heard(d.db, data?.sessionId) || one(d.db, 'SELECT 1 FROM session_closing WHERE world_id = ?', w))) sessionEnded(d, w, { audio: data?.sessionId ?? null });

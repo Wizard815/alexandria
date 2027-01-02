@@ -115,8 +115,14 @@ semver; a version with a `-` is a pre-release.
 - Prompt Shield, a plugin of AI models: a small classifier stops prompt injections and jailbreaks in what players type, leaves injected world text and tool results out, and sends flagged Broker questions to the GM with the Arbiter's price; runs over an API (the new `shield` job, text-embeddings-inference) or on the server's own CPU
 
 - Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
+- Accessibility and focus, an addon: each person picks their own fonts, spacing, high contrast, colour-blind colours, bigger buttons, no movement, one-hand layout, read aloud and spoken turns and rolls; a focus view shows a player only the turn, their HP, the last rolls, live captions and four big buttons; and the GM can give a player up to three times as long on timed prompts. Guide: docs/ACCESSIBILITY.md
 
 ### Fixed
+- A session where nothing happened makes no recap, and a recap still waiting for you is never replaced. While one waits, a
+  new session can't start: approve the recap, or press Carry on as part 2 to go on with the same session. Earlier drafts
+  all stay on Recaps to pick from ([docs/MODELS.md](docs/MODELS.md#ending-a-session))
+- The Game Master checking in alone no longer starts a game night, and ending a session no longer opens another one while
+  people are still checked in
 - Screens: pages that sat against the edge of the window now share one page layout, buttons and fields that
   missed their styling have it, small grey text is easier to read, the Game Master's tabs stay on one row on a
   laptop, pages jump less while they load, and on phones the Add button no longer covers the name field in Combat

@@ -13,7 +13,7 @@ const since = (iso: string) => { const m = Math.max(0, Math.floor((Date.now() - 
 export function SessionButton() {
   useAttach();
   const { w, info } = useWorld();
-  const chat = useLoad<any>(() => w.call('GET', '/sessionchat/current'), [w], ['chat-session']);
+  const chat = useLoad<any>(() => w.call('GET', '/sessionchat/current'), [w], ['chat-session', 'session-closing']);
   const audio = useLoad<any>(() => w.call('GET', '/audio/status'), [w], ['recording']);
   const [open, setOpen] = useState(false);
   const [, tick] = useState(0);
@@ -37,14 +37,15 @@ export function SessionButton() {
       </button>
       {open && (
         <div className="dmx-pop dmx-session-panel" role="dialog" aria-label="Session">
-          {running ? <Running session={session} rec={rec} reload={reload} onDone={() => setOpen(false)} /> : <Start key={info.id} reload={reload} onDone={() => setOpen(false)} />}
+          {running ? <Running session={session} rec={rec} reload={reload} onDone={() => setOpen(false)} /> : <Start key={info.id} waiting={chat.data?.waiting ?? null} reload={reload} onDone={() => setOpen(false)} />}
         </div>
       )}
     </div>
   );
 }
 
-function Start({ reload, onDone }: { reload: () => Promise<void>; onDone: () => void }) {
+/** The last session still waits for its recap: this one is its next part, or the GM approves the recap first. */
+function Start({ waiting, reload, onDone }: { waiting: { title: string; nextPart: number } | null; reload: () => Promise<void>; onDone: () => void }) {
   const { w, info } = useWorld();
   const { inputs, labelled, error: devError, reload: reloadInputs } = useInputs();
   const secure = typeof navigator !== 'undefined' && !!navigator.mediaDevices;
@@ -62,12 +63,12 @@ function Start({ reload, onDone }: { reload: () => Promise<void>; onDone: () => 
   };
   const start = () => act.run(async () => {
     if (record && !usable(mics)) throw new Error('Turn on a microphone below, or turn recording off.');
-    try { await w.call('POST', '/sessionchat/sessions/start', { title: title.trim() || undefined }); } catch (e: any) { if (e.status !== 409) throw e; }
+    try { await w.call('POST', '/sessionchat/sessions/start', { title: title.trim() || undefined, continue: waiting ? true : undefined }); } catch (e: any) { if (e.status !== 409 || !/already running/.test(e.message)) { await reload(); throw e; } }
     if (here) await w.here('At the table').catch(() => {});
     if (record) {
       const l = await Promise.all(mics.map((m) => (m.enabled ? engine.register(m) : Promise.resolve(m))));
       setMics(l); engine.saveMics(l);
-      try { await w.call('POST', '/audio/sessions', { name: title.trim() || undefined }); } catch (e: any) { await reload(); throw new Error(`The session is open, but recording did not start: ${e.message}`); }
+      try { await w.call('POST', '/audio/sessions', { name: title.trim() || undefined, continue: waiting ? true : undefined }); } catch (e: any) { await reload(); throw new Error(`The session is open, but recording did not start: ${e.message}`); }
       await engine.refresh();
     }
     await reload();
@@ -76,9 +77,10 @@ function Start({ reload, onDone }: { reload: () => Promise<void>; onDone: () => 
 
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); void start(); }}>
-      <h2>Start a session</h2>
+      <h2>{waiting ? `Carry on as part ${waiting.nextPart}` : 'Start a session'}</h2>
       <ErrorBox error={act.error} />
-      <Field label="Name (optional)"><input value={title} maxLength={80} placeholder="Game night" onChange={(e) => setTitle(e.target.value)} autoFocus /></Field>
+      {waiting && <p className="small" role="status" data-testid="recap-waiting">The recap of <strong>{waiting.title}</strong> is waiting for you. Carry on with that session as part {waiting.nextPart}, or <Link to={`/w/${info.slug}/gm/wrapup`} onClick={onDone}>approve its recap</Link> to start a new one.</p>}
+      <Field label="Name (optional)"><input value={title} maxLength={80} placeholder={waiting ? `${waiting.title}, part ${waiting.nextPart}` : 'Game night'} onChange={(e) => setTitle(e.target.value)} autoFocus /></Field>
       <label className="row between"><span>Check me in as here</span><Switch checked={here} onChange={setHere} label="Check me in as here" /></label>
       <label className="row between"><span>Record and transcribe</span><Switch checked={record} onChange={setRecord} label="Record and transcribe" /></label>
       {record && (!secure
@@ -89,7 +91,7 @@ function Start({ reload, onDone }: { reload: () => Promise<void>; onDone: () => 
           {devError && <span className="tiny faint">{devError}</span>}
           <Link to={`/w/${info.slug}/gm/audio`} className="tiny" onClick={onDone}>Modes, hold keys and consent →</Link>
         </div>)}
-      <div className="row between"><button type="submit" className="btn primary" disabled={act.busy}>Start</button><PreflightInstead onDone={onDone} /></div>
+      <div className="row between"><button type="submit" className="btn primary" disabled={act.busy} data-testid="session-start">{waiting ? `Carry on as part ${waiting.nextPart}` : 'Start'}</button><PreflightInstead onDone={onDone} /></div>
     </form>
   );
 }

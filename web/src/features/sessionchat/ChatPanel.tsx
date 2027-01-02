@@ -67,7 +67,7 @@ export function ChatPanel({ tall = false, onRead }: { tall?: boolean; onRead?: (
   const react = (m: ChatMessage, emoji: string) => void act.run(async () => { await w.call('POST', `/sessionchat/messages/${m.id}/react`, { emoji }); await msgs.reload(); });
   const del = (m: ChatMessage) => void act.run(async () => { await w.call('DELETE', `/sessionchat/messages/${m.id}`); await msgs.reload(); });
   const hide = (m: ChatMessage) => void act.run(async () => { await w.call('POST', `/sessionchat/messages/${m.id}/hide`, { hidden: !m.hidden }); await msgs.reload(); });
-  const start = () => void act.run(async () => { await w.call('POST', '/sessionchat/sessions/start', {}); await cur.reload(); });
+  const start = () => void act.run(async () => { await w.call('POST', '/sessionchat/sessions/start', c?.waiting ? { continue: true } : {}); await cur.reload(); });
   const end = () => void act.run(async () => { if (window.confirm('End the session? Its chats become read-only history.')) { await w.call('POST', '/sessionchat/sessions/end', {}); await cur.reload(); } });
   const past = (sessions.data ?? []).filter((s) => s.id !== c?.session?.id);
 
@@ -80,7 +80,7 @@ export function ChatPanel({ tall = false, onRead }: { tall?: boolean; onRead?: (
     <div className={`sc-panel${tall ? ' tall' : ''}`}>
       <div className="row between">
         {tabs.length > 1 ? <Tabs label="Chat channel" value={channel} onChange={setTab} items={tabs} /> : <strong>Table chat</strong>}
-        {isGM && (c?.session ? <button type="button" className="btn small" disabled={act.busy} onClick={end}>End session</button> : <button type="button" className="btn small primary" disabled={act.busy} onClick={start}>Start session</button>)}
+        {isGM && (c?.session ? <button type="button" className="btn small" disabled={act.busy} onClick={end}>End session</button> : <button type="button" className="btn small primary" disabled={act.busy} onClick={start} title={c?.waiting ? `The recap of ${c.waiting.title} is waiting. Approve it on Recaps to start a new session.` : undefined}>{c?.waiting ? `Carry on as part ${c.waiting.nextPart}` : 'Start session'}</button>)}
       </div>
       <div className="tiny muted">
         {channel === 'party' ? 'Party chat: only players can read this. The GM cannot.' : 'Table chat: everyone, the GM too.'}

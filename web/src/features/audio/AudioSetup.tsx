@@ -16,6 +16,9 @@ export default function AudioSetup() {
   const { w, info } = useWorld();
   const st = useEngine();
   const status = useLoad(() => w.call<any>('GET', '/audio/status'), [w], ['recording']);
+  // The last session waits for its recap: recording goes on with that session as its next part.
+  const chat = useLoad(() => w.call<any>('GET', '/sessionchat/current'), [w], ['chat-session', 'recording', 'session-closing']);
+  const waiting: { title: string; nextPart: number } | null = chat.data?.waiting ?? null;
   const consents = useLoad(() => w.call<any[]>('GET', '/audio/consents'), [w], ['recording']);
   const mics = useLoad(() => w.call<any[]>('GET', '/audio/mics'), [w], []);
   const stt = useDeviceStt();
@@ -87,7 +90,7 @@ export default function AudioSetup() {
       const l = await Promise.all(settings.map((s) => (s.enabled ? engine.register(s) : Promise.resolve(s))));
       setSettings(l); engine.saveMics(l);
       if (!l.some((s) => s.enabled && s.mode !== 'off')) throw new Error('Turn on at least one microphone first.');
-      await w.call('POST', '/audio/sessions', { name: name.trim() || undefined });
+      await w.call('POST', '/audio/sessions', { name: name.trim() || undefined, continue: waiting ? true : undefined });
       await engine.refresh();
       await status.reload();
     });
@@ -127,8 +130,9 @@ export default function AudioSetup() {
           <h2>{recording ? <><span className="au-rec-dot" /> Recording: {status.data.session.name}</> : 'Session'}</h2>
           {recording
             ? <button type="button" className="btn danger" disabled={busy} onClick={() => void stop()}>Stop recording</button>
-            : <button type="button" className="btn primary" disabled={busy} onClick={() => void start()}>● Start recording</button>}
+            : <button type="button" className="btn primary" disabled={busy} onClick={() => void start()}>● {waiting ? `Record part ${waiting.nextPart}` : 'Start recording'}</button>}
         </div>
+        {!recording && waiting && <p className="small" role="status">The recap of <strong>{waiting.title}</strong> is waiting for you. Recording now carries on with that session; approve its recap first to start a new one.</p>}
         {!recording && <Field label="Session name (optional)"><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Session 12: the lighthouse" /></Field>}
         <p className="small muted">While recording, every player and every screen sees a Recording sign. Players who have not agreed are asked first, and their mic stays off until they do.</p>
         {recording && <p className="small muted">Mic changes apply the next time you start a session.</p>}
