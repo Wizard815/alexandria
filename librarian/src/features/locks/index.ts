@@ -25,7 +25,8 @@
 //   PUT    /locks/parts/:pid              { key, players: [account] } who may read that part (GM)
 //   DELETE /locks/parts/given/:id         take one part back from one player (GM)
 //   GET    /locks/suggest                 what Minerva suggests to share, as cards (GM; suggest.ts)
-//   GET    /locks/suggest/candidates      hidden things that seem to be about a player's character, unread (GM)
+//   GET    /locks/suggest/candidates      the same for her chat, and how many are not read yet (GM)
+//   PUT    /locks/suggest/names/:aid      { names } what else a player is called in the GM's notes (GM)
 //   POST   /locks/suggest/look            Minerva reads some of them, in the background (GM)
 //   POST   /locks/suggest/:id/approve     { players } give it to them; /deny: don't suggest it again (GM, in the app)
 //   POST   /locks/reveal                  { pageId | partId, on } show it to everyone, or hide it again (its player, or the GM)
@@ -48,7 +49,7 @@ import { HttpError, id as newId, int, now, oneOf, parseJson, str } from '../../c
 import { ctx, isGM, me, memberIds, names, settings } from '../../routes/_shared.ts';
 import { readOnOpen } from '../connections/ondemand.ts';
 import { answerText, check, cleanPuzzle, publicPuzzle, type Puzzle } from './puzzles.ts';
-import { SUGGEST_SCHEMA, mountSuggest } from './suggest.ts';
+import { SUGGEST_SCHEMA, migrateSuggest, mountSuggest } from './suggest.ts';
 import { Tries } from './tries.ts';
 
 const schema = `${LOCKS_SCHEMA}${PARTS_SCHEMA}${SUGGEST_SCHEMA}
@@ -116,6 +117,7 @@ function peopleOnly(req: Request) {
 const feature: Feature = {
   id: 'locks',
   schema,
+  migrate: migrateSuggest,
   worldMount: 'locks',
   worldRoutes: (d: Deps) => {
     const { db } = d;
@@ -634,7 +636,7 @@ const feature: Feature = {
       call: (a) => ({ method: 'PUT', path: `/locks/parts/${encodeURIComponent(a.pageId)}`, body: { key: a.key, players: a.players } }),
     },
     {
-      name: 'find_hidden_to_share', gmOnly: true, description: 'Hidden library pages and hidden parts that seem to be about one player\'s character and may be ready to share with that player, with the text they would read. Then suggest the good ones, each with give_page_to_player (no key) or give_hidden_part (with its key), and say why. Only what the character already knows or owns; never plans, or truths they have not learned.',
+      name: 'find_hidden_to_share', gmOnly: true, description: 'Hidden library pages and hidden parts that were read and checked as ready to share with one player, with the text they would read. Suggest only these, only to the players in "for", each with give_page_to_player (no key) or give_hidden_part (with its key), and say why. Never suggest other hidden pages or parts on your own.',
       props: {}, call: () => ({ method: 'GET', path: '/locks/suggest/candidates' }),
     },
     {
