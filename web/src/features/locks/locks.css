@@ -43,3 +43,5 @@
 .lk-open { border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; padding: 6px 0; cursor: pointer; overflow-wrap: anywhere; }
 .lk-open i { color: var(--accent); width: 20px; }
 @media (pointer: coarse) { .lk-open { min-height: 44px; } }
+.lk-quote { white-space: pre-line; padding-left: 12px; border-left: 2px solid var(--line-strong); }
+.lk-quote.whole { display: block; max-height: 60vh; overflow-y: auto; }

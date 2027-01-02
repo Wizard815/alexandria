@@ -24,6 +24,10 @@
 //   GET    /locks/parts/:pid              the hidden parts of a page, and who has them (GM)
 //   PUT    /locks/parts/:pid              { key, players: [account] } who may read that part (GM)
 //   DELETE /locks/parts/given/:id         take one part back from one player (GM)
+//   GET    /locks/suggest                 what Minerva suggests to share, as cards (GM; suggest.ts)
+//   GET    /locks/suggest/candidates      hidden things that seem to be about a player's character, unread (GM)
+//   POST   /locks/suggest/look            Minerva reads some of them, in the background (GM)
+//   POST   /locks/suggest/:id/approve     { players } give it to them; /deny: don't suggest it again (GM, in the app)
 //   POST   /locks/reveal                  { pageId | partId, on } show it to everyone, or hide it again (its player, or the GM)
 //   DELETE /locks/pins/:aid               forget a player's PIN (GM)
 //   PUT    /locks/pin, DELETE /locks/pin  the player's own PIN
@@ -39,14 +43,15 @@ import { checkPassword, hashPassword, requireGM, requirePlayerOrGM } from '../..
 import { everyone, gmAnd } from '../../core/events.ts';
 import { CALLER_HEADER, CALLER_MODEL, canSeeLevel, isLevel, normLevel } from '../../core/levels.ts';
 import { LOCKS_SCHEMA, lockOf, type PageLock } from '../../core/pagelocks.ts';
-import { PARTS_SCHEMA, type PartRow, hiddenParts, partOf, partRows } from '../../core/pageparts.ts';
+import { PARTS_SCHEMA, type Part, type PartRow, hiddenParts, partOf, partRows } from '../../core/pageparts.ts';
 import { HttpError, id as newId, int, now, oneOf, parseJson, str } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, names, settings } from '../../routes/_shared.ts';
 import { readOnOpen } from '../connections/ondemand.ts';
 import { answerText, check, cleanPuzzle, publicPuzzle, type Puzzle } from './puzzles.ts';
+import { SUGGEST_SCHEMA, mountSuggest } from './suggest.ts';
 import { Tries } from './tries.ts';
 
-const schema = `${LOCKS_SCHEMA}${PARTS_SCHEMA}
+const schema = `${LOCKS_SCHEMA}${PARTS_SCHEMA}${SUGGEST_SCHEMA}
 CREATE TABLE IF NOT EXISTS locks_things (
   id TEXT PRIMARY KEY,
   world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
@@ -230,6 +235,19 @@ const feature: Feature = {
     const seesPage = (w: string, pid: string, accountId: string) => { try { L.get(w, pid, { accountId, role: 'player' }); return true; } catch { return false; } };
     const partChanged = (w: string, pid: string) => { L.rebuildPlayerCopies(w, [pid]); L.changed(w, [pid]); pagesChanged(w, [pid]); changed(w); };
 
+    const addPart = (res: Response, pg: any, part: Part, to: Iterable<string>) => {
+      for (const a of to) run(db, 'INSERT INTO page_parts (id, world_id, page_id, account_id, block_id, print, heading, label, source_id, external_id, by_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        newId('prt_'), W(res), pg.id, a, part.blockId, part.print, part.heading, part.label, pg.source_id ?? null, pg.external_id ?? null, me(res), now());
+    };
+
+    // Minerva's suggestions. Approving one is for the person who is the GM: an assistant can only ask, with the tools below.
+    r.post('/suggest/:id/:what', (req, _res, next) => { peopleOnly(req); next(); });
+    mountSuggest(r, d, {
+      refuse, audit: (w, by, action, detail) => audit(db, w, by, action, detail),
+      part: (res, pg, part, to) => { tx(db, () => addPart(res, pg, part, to)); partChanged(W(res), pg.id); },
+      page: async (res, pg, to) => { pagesChanged(W(res), await lockPages(res, pg, false, { owner: to })); changed(W(res)); },
+    });
+
     r.get('/parts', requireGM, (_req, res) => {
       const w = W(res);
       const given = givenRows(w);
@@ -268,8 +286,7 @@ const feature: Feature = {
       const want = new Set(players.map(String));
       tx(db, () => {
         for (const row of partRows(db, pg.id)) if (partOf(row, parts) === part && !want.delete(row.account_id)) run(db, 'DELETE FROM page_parts WHERE id = ?', row.id);
-        for (const a of want) run(db, 'INSERT INTO page_parts (id, world_id, page_id, account_id, block_id, print, heading, label, source_id, external_id, by_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          newId('prt_'), w, pg.id, a, part.blockId, part.print, part.heading, part.label, pg.source_id ?? null, pg.external_id ?? null, me(res), now());
+        addPart(res, pg, part, want);
       });
       audit(db, w, me(res), 'locks.part', `${pg.id} to ${players.length}`);
       partChanged(w, pg.id);
@@ -615,6 +632,10 @@ const feature: Feature = {
       name: 'give_hidden_part', write: true, description: 'Let certain players read one hidden part of a page that the others keep not seeing. Get the key with list_hidden_parts. An empty list takes it back.',
       props: { pageId: { type: 'string' }, key: { type: 'string' }, players: { type: 'array', items: { type: 'string' }, description: 'Player account ids' } }, required: ['pageId', 'key', 'players'],
       call: (a) => ({ method: 'PUT', path: `/locks/parts/${encodeURIComponent(a.pageId)}`, body: { key: a.key, players: a.players } }),
+    },
+    {
+      name: 'find_hidden_to_share', gmOnly: true, description: 'Hidden library pages and hidden parts that seem to be about one player\'s character and may be ready to share with that player, with the text they would read. Then suggest the good ones, each with give_page_to_player (no key) or give_hidden_part (with its key), and say why. Only what the character already knows or owns; never plans, or truths they have not learned.',
+      props: {}, call: () => ({ method: 'GET', path: '/locks/suggest/candidates' }),
     },
     {
       name: 'give_page_to_player', write: true, description: 'Make a library page one player\'s own: only they and the GM can read it. Without accountId the page goes back to who could read it before.',

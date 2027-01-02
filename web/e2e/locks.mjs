@@ -29,6 +29,8 @@ try {
   const dream = await mk('People/A strange dream.md', 'You remember the lighthouse burning. You lit it.');
   const inn = await mk('Places/The Rusty Anchor.md', 'A low room that smells of tar. Somebody carved letters under the bar.');
   const ilva = await mk('People/Ilva the sailor.md', 'A quiet sailor who never talks about home.\n\n> [!secret] What she knows\n> There is salt in her veins, and the sea wants it back.\n\n> [!secret]\n> The captain sold her. She must not learn this yet.');
+  const bell = await mk('People/The drowned bell.md', 'Jessamine rang the bell under the water when she was nine, and something rang back. She has told nobody.', 'gm');
+  const fall = await mk('Plans/The fall.md', 'Later, Jessamine is betrayed by the harbour master. She must not know.', 'gm');
   const inv = await api('POST', `${A}/invites`, gmT, { role: 'guest' });
   await api('POST', '/api/join', undefined, { code: inv.code, username: 'visitor', password: 'visitor pass 123' });
 
@@ -72,6 +74,24 @@ try {
   await dlg.getByRole('button', { name: 'Close' }).click();
   await gm.getByRole('button', { name: /Ilva the sailor/ }).waitFor();
   await gm.screenshot({ path: path.join(OUT, 'gm-for-one-player.png') });
+  // Minerva suggests what could be shared; the GM says yes or no.
+  const box = gm.getByTestId('suggest');
+  await box.getByRole('button', { name: 'Ask Minerva' }).click();
+  const card = box.getByTestId('suggestion').filter({ hasText: 'The drowned bell' });
+  await card.waitFor();
+  ok(!(await box.innerText()).includes('The fall'), 'Minerva suggests a memory and leaves a plan alone');
+  const jessReads = async (id) => (await fetch(`${base}${A}/library/pages/${id}`, { headers: { Authorization: `Bearer ${jessT}` } })).status;
+  ok((await jessReads(bell.id)) === 404, 'a suggestion shares nothing');
+  await box.scrollIntoViewIfNeeded();
+  await gm.screenshot({ path: path.join(OUT, 'gm-minerva-suggests.png') });
+  await gm.setViewportSize({ width: 390, height: 844 });
+  await card.scrollIntoViewIfNeeded();
+  await gm.screenshot({ path: path.join(OUT, 'gm-minerva-suggests-phone.png') });
+  ok(await gm.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the suggestions fit a phone');
+  await gm.setViewportSize({ width: 1280, height: 900 });
+  await card.getByRole('button', { name: 'Share with Jessamine' }).click();
+  await card.waitFor({ state: 'detached' });
+  ok((await jessReads(bell.id)) === 200 && (await jessReads(fall.id)) === 404, 'yes gives that page to that player, and nothing else');
   await gm.getByRole('tab', { name: 'Hidden finds' }).click();
   await gm.getByRole('button', { name: 'Hide something' }).click();
   await dlg.getByLabel('What it is called').fill('The torn chart');
