@@ -134,11 +134,12 @@ function chatReply(body: any): { content: string | null; tool_calls?: any[]; fin
       return { content: JSON.stringify({ facts }), finish: 'stop' };
     }
     // What could be shared (features/locks): every note that names a player and is not a warning to the Game Master.
-    if (!m && /hidden notes to give to a player/.test(sys)) {
-      const who = [...userText.matchAll(/^(P\d+): (.+)$/gm)];
+    if (!m && /last check before a secret gets out/.test(sys)) return { content: JSON.stringify({ worst: '', reason: 'They lived it.', stop: /enemy/i.test(userText) }), finish: 'stop' };
+    if (!m && /hidden notes that a player may read/.test(sys)) {
+      const who = [...userText.matchAll(/^(P\d+): (.+?)(?: \(also called .*\))?$/gm)];
       const items = [...userText.matchAll(/^Item (\d+): (.*)\n"""\n([\s\S]*?)\n"""/gm)].map(([, n, head, words]) => {
         const players = who.filter(([, , name]) => `${head} ${words}`.includes(name)).map(([, id]) => id);
-        return { n: Number(n), share: players.length > 0 && !/must not|later/i.test(words), players, why: 'It is their own memory, and nothing in it is still to come.' };
+        return { n: Number(n), problem: '', share: players.length > 0 && !/must not|later/i.test(words), players, why: 'It is their own memory, and nothing in it is still to come.' };
       });
       return { content: JSON.stringify({ items }), finish: 'stop' };
     }

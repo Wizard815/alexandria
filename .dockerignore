@@ -12,7 +12,6 @@ librarian/data
 librarian/vaults
 deploy
 library
-scribes
 docs
 **/*.log
 **/.DS_Store
