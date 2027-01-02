@@ -81,12 +81,41 @@ A page marked broker or classified, or marked GM-only in its own text or tags, c
 
 ## Hide something to find
 
-On **Hidden finds**, pick one to twelve places: library pages and pages of the app. Each place gets a small mark at its
-end. One place is a find; with more, players must find every piece. A find can ask for a puzzle too, and gives a text, an
+On **Hidden finds**, press **Hide something** and pick one to twelve places: library pages and pages of the app. Each thing
+sits at the end of its page, or on a shelf at the top. One place is a find; with more, players must find every piece. A find can ask for a puzzle too, and gives a text, an
 item, coins, or opens a page. Items and coins go to the finder, or to the party pouch when the world has one and the find is
 for the party. Each find pays once.
 
 The page says when a mark sits on a library page that not every player can open.
+
+### Trinkets and puzzles across pages
+
+**What it is** decides what players see and do:
+
+| What it is | What players do |
+|---|---|
+| A small glint | Spot it. Faint, for players who look closely |
+| A wooden owl, a small box | Touch it. Add a riddle or runes if you like. It stays, and says its text again |
+| Three candles | Light them in the right order. Put the clue beside them, or in the page itself |
+| A box with rings | Turn three rings until the line on them runs straight |
+| A mouse to catch | Catch it one to six times |
+| A dial with empty hollows | Put in the two to five pieces it takes, found on other pages |
+
+The last four are played right on their page, so each goes in one place.
+
+**Pieces.** Make the dial first. Then, on any other find, choose **A piece for a dial** under *What they get*. Who finds it
+carries the piece in their **satchel**, at the bottom of every page, and drags it into its hollow (or presses the piece, then
+the hollow). When the dial is full it gives its own reward. The list shows which find gives each piece, and marks in red a
+piece that nothing gives yet.
+
+**Puzzle across pages** sets up a whole one: a star dial, three things that each give a shard, and an owl with your line of
+lore. Choose the pages and write what the dial says. Each part is an ordinary find afterwards, so you can move, change or
+delete it.
+
+- A find for the party gives everyone its piece, and once one player puts it in a dial for the party, nobody carries it any
+  more. A find *only for who solves it* gives the piece to that player.
+- **Close it again** on a dial empties it, and the pieces are back in the satchels. Deleting a dial takes its pieces away.
+- On their Secrets page players can switch on **Help me see what I can touch**, which outlines everything hidden on a page.
 
 ## Sell a clue through the Broker
 
@@ -106,6 +135,8 @@ the offer, and what it says only after they pay.
   assistant or offline copies.
 - Shares made before a page was locked end with the lock. Someone it opened for can share it on, as with any page.
 - A copy a player already saved on their own device, before the lock or while it was open, stays on that device.
-- Guests can open a door with the right word and read it there. It doesn't open for the party, and gives no item or coins.
+- A page tells a player's device only what sits on that page, never what it gives or where the rest is. Every move is checked on
+  the server. Somebody who inspects the app can tell that a page hides something.
+- Guests don't see hidden finds. They can open a door with the right word and read it there. It doesn't open for the party, and gives no item or coins.
 - Minerva can make locks and finds when you ask her (`lock_page`, `hide_find`, `give_page_to_player`,
   `find_hidden_to_share`, `list_hidden_parts`, `give_hidden_part`, `list_locks_and_finds`). No assistant can enter a PIN or an answer for a player.

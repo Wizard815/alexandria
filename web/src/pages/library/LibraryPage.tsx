@@ -429,6 +429,7 @@ function PageView({ id, rows, copies, savedAt, onOpen, onSavedChange, toast, onD
       {isGM && levelOf(pg.visibility) === 'classified' && <ClassifiedFrame />}
       <div className={`lib-body${facts.length ? ' with-facts' : ''}`}>
         <div className="lib-page">
+          {!offlineAt && !isGM && <Slot name="pageTop" pageId={pg.id} />}
           {blocks.length ? <Blocks blocks={blocks} ctx={ctx} /> : <p className="muted">This page is empty.</p>}
           {!offlineAt && !isGM && <Slot name="pageEnd" pageId={pg.id} />}
           {!offlineAt && <PageFiles pageId={pg.id} />}

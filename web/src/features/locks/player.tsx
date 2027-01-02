@@ -6,6 +6,8 @@ import { coins, when } from '../../lib/format.ts';
 import { Blocks, Facts, LIB_CSS, type RenderCtx } from '../../pages/library/Blocks.tsx';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, useAction } from '../../ui/index.tsx';
 import { Chip } from '../../ui/blocks.tsx';
+import { SHAPE_NAMES, ShapeArt } from './art.tsx';
+import { outlineOn, setOutline } from './trinkets.tsx';
 import { PuzzleBox } from './puzzles.tsx';
 import type { Answer, Door, Found, PlayerView } from './types.ts';
 
@@ -19,6 +21,7 @@ export function FoundCard({ f }: { f: Found }) {
     <div className="card stack tight lk-found" data-testid="found">
       <div className="row between wrap"><b>{f.label}</b><span className="tiny faint">{f.by ? `Found by ${f.by}, ` : ''}{when(f.at)}</span></div>
       {f.text && <p>{f.text}</p>}
+      {f.piece && <div className="lk-gotpiece"><ShapeArt shape={f.piece} size={54} /><span>The <b>{SHAPE_NAMES[f.piece].toLowerCase()}</b>. Your satchel carries it from page to page, until it finds its place.</span></div>}
       {(f.item || f.cp > 0 || f.page) && (
         <div className="row wrap">
           {f.item && <Chip tone="gold" icon="fa-gem">{f.item}</Chip>}
@@ -98,6 +101,9 @@ function PinModal({ person, onClose }: { person: { id: string; name: string }; o
 
 const pieces = (d: Door) => (d.of && d.of > 1 ? `${d.pieces} of ${d.of} pieces found` : '');
 
+/** Played on its page, so not from the list. */
+const waits = (d: Door) => !!d.onPage && !!d.puzzle && d.puzzle.type !== 'rings';
+
 export function SecretsPage() {
   const list = useSecrets();
   const guest = useWorld().info.role === 'guest';
@@ -111,8 +117,8 @@ export function SecretsPage() {
     <div className="page">
       <PageHead title="Secrets" lead={guest ? 'Pages that are locked. With the right word or PIN you can read them here.' : 'Locked pages, your own private pages, and what you have found. Some things are hidden on the other pages of the app: keep your eyes open.'} />
       {d.working.length > 0 && <Section title="Not solved yet">{d.working.map((t) => (
-        <div key={t.id} className="card lk-row"><div><b>{t.label}</b><div className="small muted">{t.puzzle ? 'You found it. Now solve it.' : pieces(t)}</div>{!t.puzzle && t.hint && <div className="small muted">{t.hint}</div>}</div>
-          {t.puzzle && <button type="button" className="btn primary" onClick={() => setDoor(t)}>Solve it</button>}</div>
+        <div key={t.id} className="card lk-row"><div><b>{t.label}</b><div className="small muted">{waits(t) ? (t.puzzle!.type === 'dial' ? `${t.placed?.length ?? 0} of ${t.puzzle!.shapes?.length} pieces in place. It waits where you found it.` : 'It waits where you found it.') : t.puzzle ? 'You found it. Now solve it.' : pieces(t)}</div>{(!t.puzzle || waits(t)) && t.hint && <div className="small muted">{t.hint}</div>}</div>
+          {t.puzzle && !waits(t) && <button type="button" className="btn primary" onClick={() => setDoor(t)}>Solve it</button>}</div>
       ))}</Section>}
       {!guest && <Section title="Only for me">
         <div className="card stack">
@@ -134,6 +140,7 @@ export function SecretsPage() {
         {!d.doors.length && !d.people.length && <Empty>Nothing is locked right now.</Empty>}
       </Section>
       {!guest && <Section title="Found">{d.finds.length ? d.finds.map((f) => <FoundCard key={f.id} f={f} />) : <Empty>Nothing yet. Read pages and look around the app.</Empty>}</Section>}
+      {!guest && <label className="lk-check card"><input type="checkbox" defaultChecked={outlineOn()} onChange={(e) => setOutline(e.target.checked)} /><span>Help me see what I can touch<br /><span className="small muted">Puts an outline around every hidden thing on a page, on this device.</span></span></label>}
       {door && <DoorModal key={door.id} door={door} onClose={() => setDoor(null)} />}
       {person && <PinModal key={person.id} person={person} onClose={() => setPerson(null)} />}
     </div>
@@ -197,35 +204,6 @@ export function LibrarySide() {
     </div>
   );
 }
-
-/** The marks hidden at one place, each a small glint somewhere along the bottom of the page. */
-function Marks({ at }: { at: string }) {
-  const { w, isGM } = useWorld();
-  const list = useLoad<{ id: string }[]>(() => (isGM ? Promise.resolve([]) : w.call<{ id: string }[]>('GET', `/locks/here?at=${encodeURIComponent(at)}`).catch(() => [])), [w, at, isGM], ['locks']);
-  const act = useAction();
-  const [got, setGot] = useState<Answer | null>(null);
-  const marks = list.data ?? [];
-  if (!marks.length && !got && !act.error) return null;
-  return (
-    <div className="stack tight">
-      <ErrorBox error={act.error} />
-      {marks.map((m) => (
-        <div key={m.id} className="lk-marks" style={{ paddingLeft: `${[...m.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 52, 7)}%` }}>
-          <button type="button" className="lk-mark" aria-label="Something is hidden here" disabled={act.busy} onClick={() => void act.run(async () => setGot(await w.call<Answer>('POST', `/locks/marks/${m.id}/touch`, {})))}><i className="fa-solid fa-star-of-life" aria-hidden="true" /></button>
-        </div>
-      ))}
-      {got && (
-        <Modal title={got.solved ? 'You found something' : got.thing.puzzle ? got.thing.label : 'You found a piece'} onClose={() => setGot(null)}>
-          {got.solved ? <FoundCard f={got.found} /> : got.thing.puzzle ? <PuzzleBox door={got.thing} onSolved={setGot} /> : (
-            <div className="stack"><p className="lk-q">{got.thing.label}: {pieces(got.thing)}.</p>{got.thing.hint && <p className="muted">{got.thing.hint}</p>}<p className="small muted">The rest is somewhere else. Your Secrets page keeps count.</p></div>
-          )}
-        </Modal>
-      )}
-    </div>
-  );
-}
-export const PageEnd = ({ pageId }: { pageId: string }) => <Marks key={pageId} at={`page:${pageId}`} />;
-export const PlayerPageEnd = ({ page }: { page: string }) => <div className="lk-pageend"><Marks key={page} at={`app:${page || 'home'}`} /></div>;
 
 /** Someone else found something for the party (or the GM opened it): everyone it is for hears of it. */
 export function FoundNotice() {

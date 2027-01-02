@@ -35,6 +35,7 @@
 //   POST   /locks/people/:aid/open        { pin } -> that player's pages, once
 //   GET    /locks/here?at=                the marks at one place (page:<id> or app:<page>)
 //   POST   /locks/marks/:sid/touch        found one
+//   POST   /locks/things/:id/place        { piece, shape } put a piece from the satchel into a dial
 //   POST   /locks/things/:id/answer       { answer }
 import { type Request, type Response, Router } from 'express';
 import type { Feature } from '../types.ts';
@@ -48,7 +49,7 @@ import { PARTS_SCHEMA, type Part, type PartRow, hiddenParts, partOf, partRows } 
 import { HttpError, id as newId, int, now, oneOf, parseJson, str } from '../../core/util.ts';
 import { ctx, isGM, me, memberIds, names, settings } from '../../routes/_shared.ts';
 import { readOnOpen } from '../connections/ondemand.ts';
-import { answerText, check, cleanPuzzle, publicPuzzle, type Puzzle } from './puzzles.ts';
+import { answerText, check, cleanPuzzle, lookOf, onPage, publicPuzzle, type Puzzle, type Shape } from './puzzles.ts';
 import { SUGGEST_SCHEMA, migrateSuggest, mountSuggest } from './suggest.ts';
 import { Tries } from './tries.ts';
 
@@ -65,6 +66,7 @@ CREATE TABLE IF NOT EXISTS locks_things (
   spots TEXT NOT NULL DEFAULT '[]',
   opens TEXT NOT NULL DEFAULT 'party',
   reward TEXT NOT NULL DEFAULT '{}',
+  look TEXT NOT NULL DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -77,6 +79,8 @@ CREATE TABLE IF NOT EXISTS locks_progress (
   spots TEXT NOT NULL DEFAULT '[]',
   solved_at TEXT,
   solved_by TEXT,
+  -- Under way on the page itself: how often the mouse was caught, which pieces are in the dial.
+  state TEXT NOT NULL DEFAULT '{}',
   PRIMARY KEY (thing_id, who)
 );
 -- A player's PIN or password for their own pages: only its hash.
@@ -91,9 +95,12 @@ CREATE TABLE IF NOT EXISTS locks_pins (
 );
 `;
 
-interface Spot { id: string; at: string }
-interface Reward { text: string; item: string; qty: number; cp: number }
-interface Thing { id: string; world_id: string; kind: 'door' | 'mark'; name: string; label: string; hint: string; page_id: string | null; puzzle: string; spots: string; opens: 'party' | 'finder'; reward: string; active: number; created_at: string }
+/** `top`: on a shelf above the page. Else on the floor at its end. */
+interface Spot { id: string; at: string; top?: boolean }
+/** `piece`: a piece for the dial `of`. It goes into the finder's satchel, which is worked out from what is solved and what is placed. */
+interface Reward { text: string; item: string; qty: number; cp: number; piece?: { of: string; shape: Shape } | null }
+interface State { caught?: number; placed?: Shape[] }
+interface Thing { id: string; world_id: string; kind: 'door' | 'mark'; name: string; label: string; hint: string; page_id: string | null; puzzle: string; spots: string; opens: 'party' | 'finder'; reward: string; look: string; active: number; created_at: string }
 
 const audit = (db: Deps['db'], worldId: string, accountId: string, action: string, detail = '') => run(db, 'INSERT INTO audit (world_id, account_id, action, detail, at) VALUES (?, ?, ?, ?, ?)', worldId, accountId, action, detail.slice(0, 500), now());
 const MAX_THINGS = 500;
@@ -117,7 +124,12 @@ function peopleOnly(req: Request) {
 const feature: Feature = {
   id: 'locks',
   schema,
-  migrate: migrateSuggest,
+  migrate: (db) => {
+    migrateSuggest(db);
+    const cols = (t: string) => all<{ name: string }>(db, `PRAGMA table_info(${t})`).map((c) => c.name);
+    if (!cols('locks_things').includes('look')) db.exec("ALTER TABLE locks_things ADD COLUMN look TEXT NOT NULL DEFAULT ''");
+    if (!cols('locks_progress').includes('state')) db.exec("ALTER TABLE locks_progress ADD COLUMN state TEXT NOT NULL DEFAULT '{}'");
+  },
   worldMount: 'locks',
   worldRoutes: (d: Deps) => {
     const { db } = d;
@@ -143,6 +155,32 @@ const feature: Feature = {
     const solvedFor = (t: Thing, accountId: string) => [progress(t, '*'), progress(t, accountId)].find((p) => p?.solved_at) ?? null;
     const foundSpots = (t: Thing, accountId: string) => parseJson<string[]>(progress(t, whoOf(t, accountId))?.spots, []).filter((s) => spotsOf(t).some((x) => x.id === s));
     const allFound = (t: Thing, accountId: string) => foundSpots(t, accountId).length >= spotsOf(t).length;
+    const stateOf = (t: Thing, accountId: string) => parseJson<State>(one<{ state: string }>(db, 'SELECT state FROM locks_progress WHERE thing_id = ? AND who = ?', t.id, whoOf(t, accountId))?.state, {});
+    const setProgress = (t: Thing, accountId: string, b: { spot?: string; state?: State }) => {
+      const spots = JSON.stringify([...new Set([...foundSpots(t, accountId), ...(b.spot ? [b.spot] : [])])]);
+      run(db, 'INSERT INTO locks_progress (thing_id, who, spots, state) VALUES (?, ?, ?, ?) ON CONFLICT (thing_id, who) DO UPDATE SET spots = excluded.spots, state = excluded.state', t.id, whoOf(t, accountId), spots, JSON.stringify(b.state ?? stateOf(t, accountId)));
+    };
+    /** The pieces in a dial. Opened by the GM, or solved before its pieces changed: all of them. */
+    const placedIn = (t: Thing, accountId: string): Shape[] => {
+      const p = puzzleOf(t);
+      if (p.type !== 'dial') return [];
+      const had = stateOf(t, accountId).placed ?? [];
+      return solvedFor(t, accountId) ? p.shapes : p.shapes.filter((x) => had.includes(x));
+    };
+    /** The pieces this player carries: from finds solved for them, for a dial that still waits for that piece. Never where the dial is. */
+    const satchel = (w: string, accountId: string): { id: string; shape: Shape; of: string }[] => {
+      const things = all<Thing>(db, "SELECT * FROM locks_things WHERE world_id = ? AND kind = 'mark' ORDER BY created_at, id", w);
+      const out: { id: string; shape: Shape; of: string }[] = [];
+      for (const t of things) {
+        const pc = rewardOf(t).piece;
+        if (!pc || !solvedFor(t, accountId)) continue;
+        const dial = things.find((x) => x.id === pc.of && x.active);
+        const p = dial && puzzleOf(dial);
+        if (!dial || p?.type !== 'dial' || !p.shapes.includes(pc.shape) || placedIn(dial, accountId).includes(pc.shape) || out.some((x) => x.of === pc.of && x.shape === pc.shape)) continue;
+        out.push({ id: t.id, shape: pc.shape, of: pc.of });
+      }
+      return out;
+    };
     const lockedBy = (thingId: string) => all<{ page_id: string }>(db, 'SELECT page_id FROM locks_pages WHERE thing_id = ?', thingId).map((x) => x.page_id);
 
     // ---- Locking pages ----
@@ -219,7 +257,7 @@ const feature: Feature = {
     const found = (t: Thing, p: { solved_at: string | null; solved_by: string | null }, nm: Record<string, string>) => {
       const rw = rewardOf(t);
       const page = t.page_id ? one<{ id: string; title: string }>(db, 'SELECT id, title FROM pages WHERE id = ?', t.page_id) : null;
-      return { id: t.id, label: t.label, at: p.solved_at, by: p.solved_by ? nm[p.solved_by] ?? 'Someone' : '', text: rw.text, item: rw.item ? `${rw.qty > 1 ? `${rw.qty} × ` : ''}${rw.item}` : '', cp: rw.cp, page: page ? { id: page.id, title: page.title } : null };
+      return { id: t.id, label: t.label, at: p.solved_at, by: p.solved_by ? nm[p.solved_by] ?? 'Someone' : '', text: rw.text, item: rw.item ? `${rw.qty > 1 ? `${rw.qty} × ` : ''}${rw.item}` : '', cp: rw.cp, page: page ? { id: page.id, title: page.title } : null, look: t.kind === 'mark' ? lookOf(puzzleOf(t), t.look) : null, piece: rw.piece?.shape ?? null };
     };
     const pub = (t: Thing) => ({ id: t.id, label: t.label, hint: t.hint, opens: t.opens, puzzle: publicPuzzle(puzzleOf(t)) });
 
@@ -342,7 +380,7 @@ const feature: Feature = {
       if (isGM(res)) {
         return void res.json({
           things: things.map((t) => ({
-            id: t.id, kind: t.kind, name: t.name, label: t.label, hint: t.hint, opens: t.opens, active: !!t.active, puzzle: puzzleOf(t), answer: answerText(puzzleOf(t)), reward: rewardOf(t), createdAt: t.created_at,
+            id: t.id, kind: t.kind, name: t.name, label: t.label, hint: t.hint, opens: t.opens, active: !!t.active, look: lookOf(puzzleOf(t), t.look), puzzle: puzzleOf(t), answer: answerText(puzzleOf(t)), reward: rewardOf(t), createdAt: t.created_at,
             page: t.page_id ? { id: t.page_id, title: title(t.page_id) } : null, pages: lockedBy(t.id).length,
             spots: spotsOf(t).map((s) => {
               const pg = s.at.startsWith('page:') ? one<any>(db, 'SELECT visibility FROM pages WHERE id = ?', s.at.slice(5)) : null;
@@ -364,8 +402,9 @@ const feature: Feature = {
         // Finds under way: every mark of it is found (or some of them, for one in pieces), and it is not solved yet.
         working: !player ? [] : things.filter((t) => t.kind === 'mark' && t.active && !open.get(t.id) && foundSpots(t, mine).length).map((t) => {
           const whole = allFound(t, mine);
-          return { ...pub(t), pieces: foundSpots(t, mine).length, of: spotsOf(t).length, ...(whole ? {} : { puzzle: null }) };
+          return { ...pub(t), pieces: foundSpots(t, mine).length, of: spotsOf(t).length, ...(whole ? {} : { puzzle: null }), ...(onPage(puzzleOf(t)) ? { onPage: true, placed: placedIn(t, mine) } : {}) };
         }),
+        satchel: !player ? [] : satchel(w, mine).map(({ id, shape }) => ({ id, shape })),
         finds: !player ? [] : things.filter((t) => open.get(t.id)).map((t) => found(t, open.get(t.id)!, nm)).sort((a, b) => String(b.at).localeCompare(String(a.at))),
         // Whose pages can be opened with a PIN: names only, never how many or what.
         people: all<{ owner_id: string }>(db, `SELECT account_id AS owner_id FROM locks_pins WHERE world_id = ? AND (account_id IN (SELECT owner_id FROM locks_pages WHERE world_id = ? AND owner_id IS NOT NULL AND revealed = 0)
@@ -388,8 +427,19 @@ const feature: Feature = {
         else if (!/^app:[a-z0-9-]{1,40}$/.test(at)) throw new HttpError(400, 'A place is page:<page id> or app:<page of the app>, e.g. app:inventory');
         if (seen.has(at)) throw new HttpError(400, 'The same place is listed twice');
         seen.add(at);
-        return was.find((s) => s.at === at) ?? { id: newId('lsp_'), at };
+        const top = typeof x === 'string' ? was.find((s) => s.at === at)?.top === true : x?.top === true;
+        return { id: was.find((s) => s.at === at)?.id ?? newId('lsp_'), at, ...(top ? { top } : {}) };
       });
+    };
+    const checkMark = (puzzle: Puzzle, spots: Spot[]) => { if (onPage(puzzle) && spots.length !== 1) throw new HttpError(400, 'This one is played on the page itself, so it goes in one place'); };
+    /** A piece has to fit a dial of this world. */
+    const withPiece = (w: string, reward: Reward, raw: any, self?: string): Reward => {
+      if (!raw) return reward;
+      const dial = one<Thing>(db, "SELECT * FROM locks_things WHERE id = ? AND world_id = ? AND kind = 'mark'", String(raw.of), w);
+      const p = dial && puzzleOf(dial);
+      if (!dial || p?.type !== 'dial' || dial.id === self) throw new HttpError(400, 'reward.piece.of must be a find with a dial, in this world');
+      if (!p.shapes.includes(raw.shape)) throw new HttpError(400, `That dial takes: ${p.shapes.join(', ')}`);
+      return { ...reward, piece: { of: dial.id, shape: raw.shape } };
     };
     const out = (res: Response, id: string) => { const t = thing(res, id); return { id: t.id, kind: t.kind, label: t.label, answer: answerText(puzzleOf(t)), pageId: t.page_id, spots: spotsOf(t) }; };
 
@@ -398,19 +448,21 @@ const feature: Feature = {
       const b = req.body ?? {};
       const kind = oneOf(b.kind, 'kind', ['door', 'mark'] as const);
       const puzzle = cleanPuzzle(b.puzzle);
+      if (kind === 'door' && onPage(puzzle)) throw new HttpError(400, 'That one is played on a page, so it is for hidden finds. Lock a page with a word, letters, a cipher or runes.');
       if (kind === 'door' && puzzle.type === 'none') throw new HttpError(400, 'A locked page needs a code word or a puzzle');
       if (kind === 'door' && !b.pageId) throw new HttpError(400, 'pageId is required: the page to lock');
       const pg = b.pageId ? pageFor(w, b.pageId) : null;
       const label = str(b.label, 'label', { max: 120, optional: true }).trim() || (kind === 'door' ? 'A locked page' : 'Something hidden');
       const spots = kind === 'mark' ? spotList(w, b.spots) : [];
-      const reward = cleanReward(b.reward);
+      if (kind === 'mark') checkMark(puzzle, spots);
+      const reward = withPiece(w, cleanReward(b.reward), kind === 'mark' ? b.reward?.piece : null);
       const vals = [str(b.name, 'name', { max: 120, optional: true }), label, str(b.hint, 'hint', { max: 600, optional: true }), oneOf(b.opens, 'opens', ['party', 'finder'] as const, 'party')];
       if (one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM locks_things WHERE world_id = ?', w)!.n >= MAX_THINGS) throw new HttpError(409, `A world holds at most ${MAX_THINGS} locks and finds`);
       const tid = newId('lck_');
       // The page first: when it can't be locked, nothing is made.
       const ids = pg ? await lockPages(res, pg, b.inside === true, { thing: tid }) : [];
-      run(db, 'INSERT INTO locks_things (id, world_id, kind, name, label, hint, opens, page_id, puzzle, spots, reward, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        tid, w, kind, ...vals, pg?.id ?? null, JSON.stringify(puzzle), JSON.stringify(spots), JSON.stringify(reward), b.active === false ? 0 : 1, now(), now());
+      run(db, 'INSERT INTO locks_things (id, world_id, kind, name, label, hint, opens, page_id, puzzle, spots, reward, look, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        tid, w, kind, ...vals, pg?.id ?? null, JSON.stringify(puzzle), JSON.stringify(spots), JSON.stringify(reward), kind === 'mark' ? lookOf(puzzle, String(b.look ?? '')) : '', b.active === false ? 0 : 1, now(), now());
       audit(db, w, me(res), 'locks.make', `${kind} ${label}`);
       pagesChanged(w, ids);
       changed(w);
@@ -424,9 +476,12 @@ const feature: Feature = {
       const puzzle = b.puzzle === undefined ? puzzleOf(t) : cleanPuzzle(b.puzzle, puzzleOf(t));
       if (t.kind === 'door' && puzzle.type === 'none') throw new HttpError(400, 'A locked page needs a code word or a puzzle');
       const spots = t.kind === 'mark' && b.spots !== undefined ? spotList(t.world_id, b.spots, spotsOf(t)) : spotsOf(t);
-      run(db, 'UPDATE locks_things SET name = ?, label = ?, hint = ?, opens = ?, puzzle = ?, spots = ?, reward = ?, active = ?, updated_at = ? WHERE id = ?',
+      if (t.kind === 'door' && onPage(puzzle)) throw new HttpError(400, 'That one is played on a page, so it is for hidden finds');
+      if (t.kind === 'mark') checkMark(puzzle, spots);
+      const reward = b.reward === undefined ? rewardOf(t) : withPiece(t.world_id, cleanReward(b.reward), t.kind === 'mark' ? b.reward?.piece : null, t.id);
+      run(db, 'UPDATE locks_things SET name = ?, label = ?, hint = ?, opens = ?, puzzle = ?, spots = ?, reward = ?, look = ?, active = ?, updated_at = ? WHERE id = ?',
         b.name === undefined ? t.name : str(b.name, 'name', { max: 120, optional: true }), b.label === undefined ? t.label : str(b.label, 'label', { max: 120 }), b.hint === undefined ? t.hint : str(b.hint, 'hint', { max: 600, optional: true }),
-        oneOf(b.opens, 'opens', ['party', 'finder'] as const, t.opens), JSON.stringify(puzzle), JSON.stringify(spots), JSON.stringify(b.reward === undefined ? rewardOf(t) : cleanReward(b.reward)), b.active === undefined ? t.active : b.active ? 1 : 0, now(), t.id);
+        oneOf(b.opens, 'opens', ['party', 'finder'] as const, t.opens), JSON.stringify(puzzle), JSON.stringify(spots), JSON.stringify(reward), t.kind === 'mark' ? lookOf(puzzle, String(b.look ?? t.look)) : '', b.active === undefined ? t.active : b.active ? 1 : 0, now(), t.id);
       changed(t.world_id);
       res.json(out(res, t.id));
     });
@@ -549,8 +604,22 @@ const feature: Feature = {
       const at = str(req.query.at, 'at', { max: 100 });
       if (ctx(res).viewer.role !== 'player' || !mayStandAt(res, at)) return void res.json([]);
       const mine = me(res);
-      res.json(all<Thing>(db, "SELECT * FROM locks_things WHERE world_id = ? AND kind = 'mark' AND active = 1", W(res))
-        .filter((t) => !solvedFor(t, mine)).flatMap((t) => { const got = foundSpots(t, mine); return spotsOf(t).filter((s) => s.at === at && !got.includes(s.id)).map((s) => ({ id: s.id })); }));
+      // What a player sees there, and no more: never what it gives, what it belongs to or where the rest is.
+      res.json(all<Thing>(db, "SELECT * FROM locks_things WHERE world_id = ? AND kind = 'mark' AND active = 1", W(res)).flatMap((t) => {
+        const puzzle = puzzleOf(t);
+        const look = lookOf(puzzle, t.look);
+        const done = !!solvedFor(t, mine);
+        const got = foundSpots(t, mine);
+        // An object stays where it is; a glint, a caught mouse, and a piece of something hidden in several places go when found.
+        const stays = look !== 'glint' && look !== 'mouse' && spotsOf(t).length === 1;
+        if (done && !stays) return [];
+        return spotsOf(t).filter((s) => s.at === at && (stays || onPage(puzzle) || !got.includes(s.id))).map((s) => ({
+          id: s.id, look, ...(s.top ? { top: true } : {}), ...(done ? { done } : {}),
+          ...(puzzle.type === 'candles' && !done && puzzle.question ? { note: puzzle.question } : {}),
+          ...(puzzle.type === 'candles' ? { thing: t.id } : {}),
+          ...(puzzle.type === 'dial' ? { thing: t.id, shapes: puzzle.shapes, placed: placedIn(t, mine), ...(puzzle.question && !done ? { note: puzzle.question } : {}) } : {}),
+        }));
+      }));
     });
     /** Can this player be at that place: a page they can open, or any page of the app. */
     const mayStandAt = (res: Response, at: string) => {
@@ -562,7 +631,7 @@ const feature: Feature = {
       const p = solvedFor(t, mine);
       if (p) return { solved: true, found: found(t, p, names(db, t.world_id)) };
       const whole = allFound(t, mine);
-      return { solved: false, thing: { ...pub(t), pieces: foundSpots(t, mine).length, of: spotsOf(t).length, ...(whole ? {} : { puzzle: null }) } };
+      return { solved: false, thing: { ...pub(t), pieces: foundSpots(t, mine).length, of: spotsOf(t).length, ...(whole ? {} : { puzzle: null }), ...(onPage(puzzleOf(t)) ? { onPage: true, placed: placedIn(t, mine) } : {}) } };
     };
 
     r.post('/marks/:sid/touch', requirePlayerOrGM, (req, res) => {
@@ -574,9 +643,10 @@ const feature: Feature = {
       if (!t || !spot || !mayStandAt(res, spot.at)) throw new HttpError(404, 'There is nothing here');
       const mine = me(res);
       if (!solvedFor(t, mine)) {
-        const who = whoOf(t, mine);
-        run(db, 'INSERT INTO locks_progress (thing_id, who, spots) VALUES (?, ?, ?) ON CONFLICT (thing_id, who) DO UPDATE SET spots = excluded.spots', t.id, who, JSON.stringify([...new Set([...foundSpots(t, mine), sid])]));
-        if (allFound(t, mine) && puzzleOf(t).type === 'none') solve(res, t, who, mine);
+        const p = puzzleOf(t);
+        const caught = p.type === 'chase' ? (stateOf(t, mine).caught ?? 0) + 1 : 0;
+        setProgress(t, mine, { spot: sid, ...(caught ? { state: { caught } } : {}) });
+        if (allFound(t, mine) && (p.type === 'none' || (p.type === 'chase' && caught >= p.times))) solve(res, t, whoOf(t, mine), mine);
         else changed(t.world_id);
       }
       res.json(result(res, t));
@@ -587,12 +657,14 @@ const feature: Feature = {
       const t = thing(res, req.params.id);
       const { role } = ctx(res).viewer;
       const mine = me(res);
+      // The candles are played where they stand, so lighting them is finding them.
+      if (role === 'player' && t.active && puzzleOf(t).type === 'candles' && !solvedFor(t, mine) && mayStandAt(res, spotsOf(t)[0].at)) setProgress(t, mine, { spot: spotsOf(t)[0].id });
       // Only what this person has in front of them: a door that shows, or a find whose every mark they found.
       if (role === 'gm' || !t.active || (t.kind === 'mark' && (role !== 'player' || !allFound(t, mine)))) throw new HttpError(404, 'There is no such lock or find');
       if (role === 'player' && solvedFor(t, mine)) return void res.json(result(res, t));
       const key = `${t.id}|${mine}`;
       codeTries.check(key);
-      if (!check(puzzleOf(t), req.body?.answer)) { codeTries.fail(key); throw new HttpError(403, 'Nothing happens. That is not it.'); }
+      if (!check(puzzleOf(t), req.body?.answer)) { codeTries.fail(key); throw new HttpError(403, puzzleOf(t).type === 'candles' ? 'They all go out again. That is not the order.' : 'Nothing happens. That is not it.'); }
       codeTries.clear(key);
       if (role !== 'player') {
         // A guest reads it here and now: nothing opens for the party, and nothing is kept.
@@ -601,6 +673,29 @@ const feature: Feature = {
         return void res.json({ solved: true, guest: true, pages, found: { id: t.id, label: t.label, at: now(), by: '', text: rewardOf(t).text, item: '', cp: 0, page: null } });
       }
       solve(res, t, whoOf(t, mine), mine);
+      res.json(result(res, t));
+    });
+
+    r.post('/things/:id/place', requirePlayerOrGM, (req, res) => {
+      playersOnly(res);
+      peopleOnly(req);
+      const t = thing(res, req.params.id);
+      const mine = me(res);
+      const p = puzzleOf(t);
+      if (p.type !== 'dial' || !t.active || !mayStandAt(res, spotsOf(t)[0].at)) throw new HttpError(404, 'There is nothing here');
+      if (solvedFor(t, mine)) return void res.json(result(res, t));
+      const shape = String(req.body?.shape ?? '');
+      const placed = placedIn(t, mine);
+      if (placed.includes(shape as Shape)) return void res.json(result(res, t));
+      const held = satchel(t.world_id, mine).find((x) => x.id === String(req.body?.piece ?? ''));
+      if (!held) throw new HttpError(404, 'That piece is not in your satchel');
+      const key = `${t.id}|${mine}`;
+      codeTries.check(key);
+      if (held.of !== t.id || held.shape !== shape || !p.shapes.includes(held.shape)) { codeTries.fail(key); throw new HttpError(403, 'It does not sit there.'); }
+      const now_ = [...placed, held.shape];
+      setProgress(t, mine, { spot: spotsOf(t)[0].id, state: { placed: now_ } });
+      if (p.shapes.every((x) => now_.includes(x))) solve(res, t, whoOf(t, mine), mine);
+      else changed(t.world_id);
       res.json(result(res, t));
     });
 
@@ -618,13 +713,19 @@ const feature: Feature = {
       call: (a) => ({ method: 'POST', path: '/locks/things', body: { kind: 'door', pageId: a.pageId, label: a.label, hint: a.hint, opens: a.opens, inside: a.inside === true, puzzle: { type: 'word', question: a.question, answers: a.answers } } }),
     },
     {
-      name: 'hide_find', write: true, description: 'Hide something for players to find while they read pages and look around the app. Each place gets a small mark; finding them all (and solving the riddle, if there is one) gives the reward.',
+      name: 'hide_find', write: true, description: 'Hide something for players to find while they read pages and look around the app. Each place gets a small mark or an object; finding them all (and solving the riddle or puzzle, if there is one) gives the reward. For a puzzle across pages: first make a dial (`dial` with its pieces), then one find per piece with `pieceOf` and `piece`.',
       props: {
         label: { type: 'string', description: 'What it is called once found' }, places: { type: 'array', items: { type: 'string' }, description: 'page:<library page id>, or app:<page>: home, live, library, inventory, people, me, map, messages, calendar, broker, compendium' },
         question: { type: 'string', description: 'A riddle to solve after finding it (optional)' }, answers: { type: 'array', items: { type: 'string' } }, hint: { type: 'string' },
         text: { type: 'string', description: 'What the finder reads' }, item: { type: 'string', description: 'An item they get' }, gold: { type: 'number', description: 'Gold pieces they get' }, opens: { type: 'string', enum: ['party', 'finder'] },
+        object: { type: 'string', enum: ['glint', 'owl', 'box'], description: 'What it looks like on the page (default a small glint)' },
+        game: { type: 'string', enum: ['candles', 'rings', 'chase'], description: 'A small game on the page instead of a riddle, in one place: light three candles in order, turn the rings of a box, catch a mouse three times' },
+        candleOrder: { type: 'array', items: { type: 'integer' }, description: 'For candles: each once, 0 the candle in a jar, 1 the tall blue one, 2 the short red one. Put the clue in `question` or on the page' },
+        dial: { type: 'array', items: { type: 'string', enum: ['sun', 'moon', 'flame', 'star', 'leaf'] }, description: 'Makes this a dial with a hollow for each of these 2 to 5 pieces, in one place' },
+        pieceOf: { type: 'string', description: 'The id of the dial this find gives a piece of' }, piece: { type: 'string', enum: ['sun', 'moon', 'flame', 'star', 'leaf'] },
+        shelf: { type: 'boolean', description: 'On a shelf at the top of the page instead of at its end' },
       }, required: ['label', 'places'],
-      call: (a) => ({ method: 'POST', path: '/locks/things', body: { kind: 'mark', label: a.label, hint: a.hint, spots: a.places, opens: a.opens, puzzle: a.answers?.length ? { type: 'word', question: a.question, answers: a.answers } : { type: 'none' }, reward: { text: a.text, item: a.item, cp: Math.max(0, Math.round((Number(a.gold) || 0) * 100)) } } }),
+      call: (a) => ({ method: 'POST', path: '/locks/things', body: { kind: 'mark', label: a.label, hint: a.hint, spots: (a.places ?? []).map((at: string) => ({ at, top: a.shelf === true })), opens: a.opens, look: a.object, puzzle: a.dial?.length ? { type: 'dial', question: a.question, shapes: a.dial } : a.game ? { type: a.game, question: a.question, order: a.candleOrder } : a.answers?.length ? { type: 'word', question: a.question, answers: a.answers } : { type: 'none' }, reward: { text: a.text, item: a.item, cp: Math.max(0, Math.round((Number(a.gold) || 0) * 100)), ...(a.pieceOf ? { piece: { of: a.pieceOf, shape: a.piece } } : {}) } } }),
     },
     {
       name: 'list_hidden_parts', gmOnly: true, description: 'The hidden parts of a library page (secret blocks, such as LegendKeeper secrets, and hidden facts), each with its key and which players may read it. Without pageId: the pages that have any.',
