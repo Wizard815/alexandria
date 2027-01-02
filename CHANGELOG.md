@@ -111,6 +111,9 @@ semver; a version with a `-` is a pre-release.
 - Tool picker, an optional plugin of AI models (the idea of getmytools): a model of its own (the new `pick` job) reads every tool and names the few each message needs; the assistant is offered those plus its core tools, or its usual list with them (Admin → Models → Tool picker, per chat kind, with a box to try an ask). Mistral Nemo 12B called the right tool 26 of 30 times with it, 22 without
 
 ### Fixed
+- Screens: pages that sat against the edge of the window now share one page layout, buttons and fields that
+  missed their styling have it, small grey text is easier to read, the Game Master's tabs stay on one row on a
+  laptop, pages jump less while they load, and on phones the Add button no longer covers the name field in Combat
 - Fetch the latest release finds beta releases on a beta server (GitHub's own "latest" skips them), picks the
   highest version, and never removes a newer build. Who builds the apps, and how: docs/HOSTING.md
 - Security check: players, guests and past admins could reach things they should not.
@@ -176,6 +179,9 @@ semver; a version with a `-` is a pre-release.
   event stream
 
 ### Changed
+- Faster on slow connections: pages, scripts and replies are sent compressed (`ALX_COMPRESS=off` turns it off),
+  unchanged files are not asked for again, and the same question is not asked twice at once
+- The app's fonts come from your own server, so it no longer contacts Google Fonts and looks the same without internet
 - One Chats button in the bottom-right corner replaces the separate Chat,
   Assistant and Quick buttons (and the player's Squire button): every chat
   panel has the same tabs (Table chat, Minerva, Quick / Squire) and one chat is

@@ -42,6 +42,7 @@ import { partOffIn } from './core/worldaddons.ts';
 import type { Feature } from './features/types.ts';
 import { registerFeatureHooks } from './features/mods/codehooks.ts';
 import { hasTrail, trail } from './core/trail.ts';
+import { compressReplies, packedFiles } from './core/compress.ts';
 
 export interface Deps {
   db: DB;
@@ -170,6 +171,7 @@ export function createApp(opts: AppOptions = {}) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     next();
   });
+  app.use(compressReplies());
 
   // Answers at once whatever the server is doing: a server that is busy (a crawl, a re-index) or still warming up is alive.
   // 200 unless the database does not answer; `status` says "warming" while the start-up work runs, `busyJobs` how much heavy work is running.
@@ -270,14 +272,22 @@ export function createApp(opts: AppOptions = {}) {
   if (opts.webDir && fs.existsSync(path.join(opts.webDir, 'index.html'))) {
     const webDir = opts.webDir;
     // 'wasm-unsafe-eval' lets a recording device run its own speech model (WebAssembly from this origin, audio/sttassets.ts); no eval.
-    const csp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' https: data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+    const csp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' https: data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
     // The players' screen alone may embed YouTube (privacy-enhanced domain, nothing else) and load YouTube's IFrame Player API script
     // (so it can start and unmute each queued video after the one click that unlocks sound); every other page stays frame-free and script-free of it.
     const screenCsp = csp.replace("script-src 'self' 'wasm-unsafe-eval'", "script-src 'self' https://www.youtube.com").replace("frame-ancestors 'none'", "frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'");
     // Code mod pages are drawn in srcdoc frames, which take on this CSP: their inline scripts are allowed by hash only.
     const withMods = (c: string) => { const h = codeModPageHashes(); return h.length ? c.replace("script-src 'self' 'wasm-unsafe-eval'", `script-src 'self' 'wasm-unsafe-eval' ${h.join(' ')}`) : c; };
     const cspFor = (p: string) => (/^\/w\/[^/]+\/screen\/players\/?$/.test(p) ? screenCsp : withMods(csp));
-    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: (res, f) => { if (f.includes(`${path.sep}share${path.sep}`)) res.setHeader('Cache-Control', 'no-cache'); if (f.endsWith('index.html')) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Security-Policy', cspFor('/')); } } }));
+    // Built files in /assets have their content in their name: kept for good. The rest is checked again sooner.
+    const fileHeaders = (res: Response, f: string) => {
+      if (path.relative(webDir, f).startsWith(`assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      else if (f.includes(`${path.sep}share${path.sep}`)) res.setHeader('Cache-Control', 'no-cache');
+      else if (f.endsWith('index.html')) { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('Content-Security-Policy', cspFor('/')); }
+      else if (!res.getHeader('Cache-Control')) res.setHeader('Cache-Control', 'public, max-age=3600');
+    };
+    app.use(packedFiles(webDir, fileHeaders));
+    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: fileHeaders }));
     // Any other GET that is not an API path is a page of the app.
     app.get(/^\/(?!api\/|mcp|v1\/|dav\/|health|addons\/|share\/).*/, (req, res) => {
       res.setHeader('Cache-Control', 'no-cache');

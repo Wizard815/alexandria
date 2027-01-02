@@ -65,10 +65,12 @@ export interface LogLine { id: string; modId: string; accountId: string; resourc
 
 export const GROUP_LABEL: Record<string, string> = { magic: 'How magic works' };
 
-export function useHouseRules() {
-  const { w } = useWorld();
-  const rules = useLoad(() => w.call<{ mods: HouseRule[] }>('GET', '/mods'), [w], ['mods']);
-  const counts = useLoad(() => w.call<{ players: PlayerCounters[] }>('GET', '/mods/counters'), [w], ['mods', 'mods-counts']);
+/** `playersOnly`: for parts only players see. They sit on every GM page too, where the whole list (300 KB) would load for nothing. */
+export function useHouseRules({ playersOnly = false } = {}) {
+  const { w, isGM } = useWorld();
+  const skip = playersOnly && isGM;
+  const rules = useLoad(() => (skip ? Promise.resolve({ mods: [] }) : w.call<{ mods: HouseRule[] }>('GET', '/mods')), [w, skip], ['mods']);
+  const counts = useLoad(() => (skip ? Promise.resolve({ players: [] }) : w.call<{ players: PlayerCounters[] }>('GET', '/mods/counters')), [w, skip], ['mods', 'mods-counts']);
   return { rules, counts, list: rules.data?.mods ?? [], players: counts.data?.players ?? [] };
 }
 
@@ -83,7 +85,7 @@ export function Chip({ c }: { c: Counter }) {
 /** Under a chat roll: the rerolls I hold that fit this roll. */
 export function RerollAction({ message, channel }: { message: ChatActionMessage; channel: 'table' | 'party' }) {
   const { w, me, isGM, members } = useWorld();
-  const { list, players } = useHouseRules();
+  const { list, players } = useHouseRules({ playersOnly: true });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (isGM || message.kind !== 'roll') return null;

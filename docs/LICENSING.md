@@ -97,6 +97,14 @@ them up themselves. Font Awesome Free's icons are
 CC-BY-4.0 and its fonts are OFL-1.1; the credit comments in its files must be
 kept.
 
+The app's text fonts are served from your own server, unmodified, through the
+[Fontsource](https://fontsource.org) packages, each under the SIL Open Font
+License 1.1: Alegreya (Copyright 2011 The Alegreya Project Authors), Alegreya
+Sans (Copyright 2013 The Alegreya Sans Project Authors), Cinzel (Copyright 2020
+The Cinzel Project Authors), and IBM Plex Mono, Sans and Sans Condensed
+(Copyright 2017 IBM Corp., Reserved Font Name "Plex"). Each package carries its
+full license text.
+
 Squire's terse answer style is adapted from the rules of the caveman skill
 ([github.com/JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman),
 Copyright 2026 Julius Brussee, Apache-2.0). No caveman code is included; the

@@ -48,13 +48,13 @@ export function GMLayout() {
         <RecapButton />
         <SessionButton />
         <PreflightButton />
-        <button type="button" className="dmx-search" onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))} aria-keyshortcuts="/" data-testid="menu-find">
+        <button type="button" className="dmx-search" aria-label="Find any page, person or setting" onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))} aria-keyshortcuts="/" data-testid="menu-find">
           <i className="fa-solid fa-magnifying-glass" aria-hidden="true" /><span>Find any page, person or setting</span><kbd aria-hidden="true">/</kbd>
         </button>
         <span className="dmx-end">
           <Link to={`${base}/phone`} className="btn small dmx-phone-btn" aria-label="Phone mode: the pocket assistant" title="Phone mode" data-testid="to-phone"><i className="fa-solid fa-mobile-screen" aria-hidden="true" /> <span>Phone mode</span></Link>
           {TOPBARS.map((C, i) => <C key={i} />)}
-          <button type="button" className="btn small" onClick={() => openShare()} data-testid="share-open"><i className="fa-solid fa-share-nodes" aria-hidden="true" /> <span>Share</span></button>
+          <button type="button" className="btn small" aria-label="Share" onClick={() => openShare()} data-testid="share-open"><i className="fa-solid fa-share-nodes" aria-hidden="true" /> <span>Share</span></button>
           <Link to={`${base}/inbox`} className="icon-btn" aria-label={waiting ? `Inbox, ${waiting} waiting` : 'Inbox'} title="Inbox"><i className="fa-solid fa-inbox" aria-hidden="true" />{waiting > 0 && <span className="nav-badge">{waiting}</span>}</Link>
         </span>
       </header>

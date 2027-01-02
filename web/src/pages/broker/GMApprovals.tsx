@@ -26,7 +26,7 @@ export default function GMApprovals({ embedded = false }: { embedded?: boolean }
   const total = d ? d.coin.length + d.items.length + d.disputes.length : 0;
 
   return (
-    <div className={embedded ? undefined : 'page'}>
+    <div className={embedded ? 'stack loose' : 'page'}>
       {!embedded && <PageHead title="Approvals" lead="Coin and item changes players want, waiting for your yes." />}
       <ErrorBox error={q.error ?? act.error} />
       {!d ? <Loading /> : (
@@ -55,7 +55,7 @@ export default function GMApprovals({ embedded = false }: { embedded?: boolean }
             </section>
           )}
 
-          <section className="card" aria-labelledby="coin-h">
+          {!!total && <section className="card" aria-labelledby="coin-h">
             <h2 id="coin-h">Coin requests</h2>
             {!d.coin.length ? <Empty>No coin waiting.</Empty> : d.coin.map((c) => (
               <div key={c.id} className="list-item row between" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -70,9 +70,9 @@ export default function GMApprovals({ embedded = false }: { embedded?: boolean }
                 </span>
               </div>
             ))}
-          </section>
+          </section>}
 
-          <section className="card" aria-labelledby="items-h">
+          {!!total && <section className="card" aria-labelledby="items-h">
             <h2 id="items-h">Item changes</h2>
             {!d.items.length ? <Empty>No item changes waiting.</Empty> : d.items.map((c) => (
               <div key={c.id} className="list-item row between" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -87,7 +87,7 @@ export default function GMApprovals({ embedded = false }: { embedded?: boolean }
                 </span>
               </div>
             ))}
-          </section>
+          </section>}
 
           {!!d.alerts.length && (
             <section className="card" aria-labelledby="al-h">

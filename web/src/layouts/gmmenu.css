@@ -27,6 +27,10 @@
 .dmx-tab i { font-size: 12px; color: var(--faint); }
 .dmx-tab:hover { background: var(--panel-2); color: var(--text); }
 .dmx-tab.active { background: var(--accent-bg); color: var(--accent-strong); } .dmx-tab.active i { color: var(--accent); }
+.dmx-more-n { flex: 0 0 auto; }
+/* The busiest area (Play, with an extra page open) still fits one row on a laptop. */
+@media (min-width: 761px) and (max-width: 1600px) { .dmx-tab { padding: 5px 7px; gap: 5px; } }
+@media (min-width: 761px) and (max-width: 1360px) { .dmx-tab { padding: 5px 6px; gap: 4px; font-size: 13.5px; } .dmx-ws > .dmx-tab > span { display: none; } }
 .dmx-pins { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--line); }
 .dmx-tools { margin-left: auto; display: inline-flex; align-items: center; } .dmx-layouts { left: auto; right: 0; }
 .dmx-tabwrap { position: relative; display: inline-flex; }
@@ -40,7 +44,7 @@
 .dmx-star { width: 30px; height: 30px; border: 0; border-radius: 6px; background: none; color: var(--faint); cursor: pointer; }
 .dmx-star[aria-pressed="true"] { color: var(--accent); }
 /* Denser pages: the page's own heading is already on the tab, so it is small. */
-.gmx .page { padding: 12px 16px var(--dock-reserve); gap: 12px; }
+.gmx .page, .gmx main > .stack:not(.page) { padding: 12px 16px var(--dock-reserve); gap: 12px; }
 .gmx .page-head h1 { font-size: 20px; } .gmx .page-head .lead { gap: 0; } .gmx .page-head .lead p { font-size: 13px; }
 .gmx .card { padding: 12px 14px; gap: 8px; } .gmx .card.flush { padding: 0; } .gmx .card.lib-view { padding: 0; }
 .gmx .empty { padding: 12px; }

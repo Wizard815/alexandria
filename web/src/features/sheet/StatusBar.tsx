@@ -13,9 +13,10 @@ import { ManaMod, poolName, Vitals } from './Sheet.tsx';
 import { HpBar, ManaMeter, type PartyRow, type Sheet } from './shared.tsx';
 
 export default function PartyStatusBar() {
-  const { w, info, isGM } = useWorld();
+  const { w, info, isGM, members } = useWorld();
   const party = useLoad<{ players: PartyRow[] }>(() => (isGM ? w.call('GET', '/sheet/party') : Promise.resolve({ players: [] })), [w, isGM, (info.settings as any).sheetRerolls], ['sheet', 'spells-char', 'combat', 'settings', 'member']);
-  const players = party.data?.players ?? [];
+  // Before the first answer: everyone's name with no numbers, so the page under the bar does not jump down when they arrive.
+  const players = party.data?.players ?? (party.error ? [] : members.filter((m) => m.role === 'player').map((m): PartyRow => ({ accountId: m.id, name: m.character_name || m.display_name, player: m.display_name, hp: null, maxHp: null, tempHp: 0, conditions: [], mana: { on: false } as PartyRow['mana'], inCombat: false, deathSaves: null })));
   const [open, setOpen] = useState<string | null>(null);
   const { toast, toastNode } = useToast();
   // Tell the GM when a player spends a re-roll, so they can honour it at the table.

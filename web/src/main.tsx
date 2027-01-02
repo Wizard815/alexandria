@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './lib/auth.tsx';
 import { App } from './App.tsx';
 import '@fortawesome/fontawesome-free/css/all.min.css';
+import './fonts.css';
 import './theme.css';
 import './phone.css';
 import './fold.css';

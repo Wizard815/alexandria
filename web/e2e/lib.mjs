@@ -79,6 +79,22 @@ export const INIT = () => {
 };
 
 
+// A page glued to the screen's edge (its root is not laid out like a page), or a control in the browser's own grey.
+export const LOOKS = () => {
+  const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden'; };
+  const main = document.querySelector('main');
+  const out = { edge: [], plain: [] };
+  if (!main) return out;
+  const M = main.getBoundingClientRect();
+  for (const e of main.querySelectorAll('h1, .card')) if (shown(e) && e.getBoundingClientRect().left - M.left < 8) out.edge.push(`${e.tagName.toLowerCase()}.${e.className} "${(e.innerText || '').slice(0, 24)}"`);
+  // The greys Chromium draws an unstyled button or box in, dark and light.
+  const GREY = /^(rgb\(107, 107, 107\)|rgb\(59, 59, 59\)|rgb\(239, 239, 239\))$/;
+  for (const e of document.querySelectorAll('button, select, textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=hidden])')) {
+    if (shown(e) && !e.disabled && GREY.test(getComputedStyle(e).backgroundColor)) out.plain.push(`${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.placeholder || e.innerText || '').slice(0, 28)}"`);
+  }
+  return out;
+};
+
 // Phone audit (mobile.mjs, gmmobile.mjs). Runs inside the page and returns what is wrong on the
 // current screen: sideways scroll, wider-than-screen elements, small targets, small inputs/text.
 export const AUDIT = () => {

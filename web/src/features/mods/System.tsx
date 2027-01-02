@@ -188,7 +188,7 @@ interface Round { id: string; modId: string; prompt: string; openedAt: string; c
 /** For a player: the GM's open prompts I have not answered, as a popup. */
 export function PromptOverlay() {
   const { w, isGM, me } = useWorld();
-  const { list } = useHouseRules();
+  const { list } = useHouseRules({ playersOnly: true });
   const open = useLoad(() => w.call<{ rounds: Round[] }>('GET', '/mods/prompts/open'), [w], ['mods-prompt']);
   const [later, setLater] = useState<string[]>([]);
   if (isGM) return null;

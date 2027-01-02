@@ -2,16 +2,16 @@
   "note": "Written by node scripts/addons/versions.mjs --write. Raise an addon's version when its code changes.",
   "addons": {
     "audit-log": {
-      "version": "1.0.1",
-      "sha": "1d4196965e0f61c73a62dfe1c6022d3a820b41bca35deea46f83e48586257ae1"
+      "version": "1.0.2",
+      "sha": "6f9ec455cd2d27ca60d95c5e6a7d158f2b5f6a4c290f15b7905f60309e2f2a67"
     },
     "biblio": {
       "version": "1.0.1",
       "sha": "c6bf016052be569a154ad9a93ba8dd1863acc293abc527a4ec8568af18e752e9"
     },
     "clueboard": {
-      "version": "1.0.0",
-      "sha": "f25d3829259e2c4756c2167efa83b81968d609ac6ccb71bbc6c15969541e4c65"
+      "version": "1.0.1",
+      "sha": "f034aa0c2d04a6aa2d057c5fb86b32f6ccd1f3e4199a0712096fc9fe8e204bb3"
     },
     "collections": {
       "version": "1.0.0",

@@ -43,6 +43,8 @@ export interface NetHooks {
 
 export const OFFLINE_WRITE = 'You are offline, so Alexandria is read-only. Changes can be made once the server is back.';
 const OFFLINE_MISS = 'You are offline and this was not saved on this device.';
+/** How long after it was sent a GET may still be joined by another ask for the same thing. */
+const SHARE_MS = 300;
 // Never served from or stored in the cache.
 const NO_CACHE = /^\/api\/(auth|join|setup\/|admin\/backup)|\/events$/;
 
@@ -63,6 +65,8 @@ export class AlexandriaClient {
   net: NetHooks | null;
   /** Whose cache this is (the signed-in account id). No scope, no caching. */
   cacheScope: string | null = null;
+  /** GETs on their way: a screen's parts that ask for the same thing in the same moment share one request. */
+  private inFlight = new Map<string, { at: number; reply: Promise<{ r: Response; text: string }> }>();
 
   constructor(opts: { baseUrl: string; token?: string | null; fetch?: typeof fetch; cache?: ClientCache; net?: NetHooks }) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
@@ -89,24 +93,40 @@ export class AlexandriaClient {
       if (hit) { this.net?.served?.(hit.savedAt); return hit.value as T; }
       throw new AlexandriaError(0, get ? OFFLINE_MISS : OFFLINE_WRITE);
     };
-    let r: Response;
-    try {
-      r = await this.fetchImpl(this.baseUrl + path + qsOf(query), {
+    const send = async () => {
+      const r = await this.fetchImpl(this.baseUrl + path + qsOf(query), {
         method,
         headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
+      return { r, text: await r.text() };
+    };
+    let r: Response, text: string;
+    try {
+      if (get) {
+        // Shared only while it is new: a change made since (a write here, or a live event) asks again.
+        const id = `${this.token}|${path}${qsOf(query)}`;
+        let job = this.inFlight.get(id);
+        if (!job || Date.now() - job.at > SHARE_MS) {
+          const mine = { at: Date.now(), reply: send() };
+          this.inFlight.set(id, job = mine);
+          const done = () => { if (this.inFlight.get(id) === mine) this.inFlight.delete(id); };
+          mine.reply.then(done, done);
+        }
+        ({ r, text } = await job.reply);
+      } else {
+        this.inFlight.clear();
+        try { ({ r, text } = await send()); } finally { this.inFlight.clear(); }
+      }
     } catch {
       return fallback();
     }
     // A proxy in front of a stopped server answers 502-504.
     if (r.status === 502 || r.status === 503 || r.status === 504) {
-      const t = await r.text().catch(() => '');
-      if (!/^\s*\{/.test(t)) return fallback();
-      throw new AlexandriaError(r.status, safeJson(t)?.error ?? `Request failed (${r.status})`);
+      if (!/^\s*\{/.test(text)) return fallback();
+      throw new AlexandriaError(r.status, safeJson(text)?.error ?? `Request failed (${r.status})`);
     }
     this.net?.ok();
-    const text = await r.text();
     const json = text ? JSON.parse(text) : null;
     if (!r.ok) throw new AlexandriaError(r.status, json?.error ?? `Request failed (${r.status})`);
     // Only store it if the same account is still signed in.
@@ -133,6 +153,9 @@ export class AlexandriaClient {
     if (r?.token) { if (r.token !== this.token) this.cacheScope = null; this.token = r.token; }
     return r;
   }
+
+  /** Something changed on the server: nobody joins a request that may have read the old state. */
+  changed() { this.inFlight.clear(); }
 
   /** Everything inside one world. */
   world(worldId: string) {
@@ -262,7 +285,7 @@ export class WorldClient {
             if (line.startsWith('event: ')) type = line.slice(7);
             else if (line.startsWith('data: ')) data.push(line.slice(6));
           }
-          if (data.length) onEvent({ type, data: JSON.parse(data.join('\n')) });
+          if (data.length) { this.c.changed(); onEvent({ type, data: JSON.parse(data.join('\n')) }); }
         }
       }
       // The server closed the stream (restart, deploy): let the caller reconnect.
