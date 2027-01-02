@@ -24,7 +24,7 @@ import { HttpError, now } from '../../core/util.ts';
 import { worldInSession } from '../bible/when.ts';
 import { recapWaiting } from '../../core/recapwait.ts';
 import { gather, resolveRange } from './api.ts';
-import { createDraft } from './drafts.ts';
+import { startDraft } from './drafts.ts';
 
 export const CLOSING_SCHEMA = `
   CREATE TABLE IF NOT EXISTS session_closing (
@@ -51,7 +51,7 @@ export function closingMigrate(db: DB) {
   if (!cols.includes('continuing')) db.exec('ALTER TABLE session_closing ADD COLUMN continuing INTEGER NOT NULL DEFAULT 0');
 }
 
-export interface Closing { ending: boolean; since: string | null; live: boolean; waitsForRecap: boolean; draftId: string | null; drafting: boolean; /** What a new session has to wait for, and the part carrying on would be. */ waiting: { title: string; nextPart: number } | null }
+export interface Closing { ending: boolean; since: string | null; live: boolean; waitsForRecap: boolean; draftId: string | null; drafting: boolean; /** The model gave nothing: the draft is only what was recorded. */ modelFailed: boolean; /** What a new session has to wait for, and the part carrying on would be. */ waiting: { title: string; nextPart: number } | null }
 export interface Closed { since: string | null; how: 'recap' | 'as-is' | 'auto'; draftId: string | null; chatSessionId: string | null; audioSessionId: string | null }
 
 export function waitsForRecap(db: DB, worldId: string): boolean {
@@ -61,7 +61,7 @@ export function waitsForRecap(db: DB, worldId: string): boolean {
 
 export function closingState(db: DB, worldId: string): Closing {
   const row = one<any>(db, 'SELECT * FROM session_closing WHERE world_id = ?', worldId);
-  return { ending: !!row, since: row?.since ?? null, live: worldInSession(db, worldId), waitsForRecap: waitsForRecap(db, worldId), draftId: row?.draft_id ?? null, drafting: drafting.has(worldId), waiting: recapWaiting(db, worldId) };
+  return { ending: !!row, since: row?.since ?? null, live: worldInSession(db, worldId), waitsForRecap: waitsForRecap(db, worldId), draftId: row?.draft_id ?? null, drafting: drafting.has(worldId), modelFailed: !!row?.draft_id && !!one(db, 'SELECT 1 FROM sessionlog_drafts WHERE id = ? AND used_model = 0 AND model_error IS NOT NULL AND current_version = 1', row.draft_id), waiting: recapWaiting(db, worldId) };
 }
 
 /** Recaps the model is drafting now, by world. */
@@ -179,8 +179,11 @@ export function autoDraft(d: Deps, worldId: string): Promise<string | null> {
     // This session only (from its first part on): without a start the draft would take in everything since the last published entry.
     const from = firstOf([...partsOf(d.db, row).map((p) => p.from), ...(row.from_at ? [row.from_at as string] : []), ...(old ? [old.from_at as string] : [])]);
     // The earlier part's draft stays on Recaps next to this one, so the GM can pick.
-    const did = await createDraft(d, worldId, { ...(from ? { from } : {}), ...(ended ? { to: ended } : {}) }, title, null, 'drafted when the session ended');
+    const { id: did, done } = startDraft(d, worldId, { ...(from ? { from } : {}), ...(ended ? { to: ended } : {}) }, title, null, 'drafted when the session ended');
+    // The GM can open, edit and approve it from here on, while the model still writes.
     run(d.db, 'UPDATE session_closing SET draft_id = ? WHERE world_id = ?', did, worldId);
+    tell(d, worldId);
+    await done;
     return did;
   })().finally(() => {
     drafting.delete(worldId);

@@ -1,6 +1,6 @@
 // The session log: players read published entries; the GM drafts, reviews,
 // checks for leaks and publishes.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageHead, ErrorBox, Empty, Loading, Field, Markdown, useAction } from '../../ui/index.tsx';
 import { useWorld, useLoad } from '../../lib/world.tsx';
@@ -12,8 +12,10 @@ const entryLabel = (n: number, title: string) => (/^session\b/i.test(title.trim(
 
 interface Entry { id: string; number: number; title: string; summary: string; sessionAt: string; worldFrom: string; worldTo: string; published: boolean; publishedAt: string; draftId?: string }
 interface Proposal { minutes: number; reason: string; travel?: { from: string; to: string; days: number; route: string }; rests?: { kind: string; minutesIn?: number }[] }
+/** What the model is doing to a draft right now. */
+interface Writing { step: 'summary' | 'date' | 'revise'; since: string }
 interface Draft {
-  id: string; title: string; version: number; markdown: string; gmNotes: string; usedModel: boolean; proposal: Proposal | null;
+  id: string; title: string; version: number; markdown: string; gmNotes: string; usedModel: boolean; writing: Writing | null; modelError: string | null; proposal: Proposal | null;
   dateStatus: 'none' | 'pending' | 'accepted' | 'declined'; entryId: string | null; approvedAt: string | null; createdAt: string;
   timeline: Line[]; worldStart: number;
   versions: { n: number; note: string; createdAt: string; size: number }[];
@@ -22,7 +24,7 @@ interface Draft {
 interface Line { id?: string; minutes: number; kind: 'went' | 'did' | 'met' | 'rest'; text: string; who: string | null; label?: string }
 const KIND_LABEL: Record<Line['kind'], string> = { went: 'Went', did: 'Did', met: 'Met', rest: 'Rested' };
 interface Overlap { text: string; source: string; aside: boolean; kind?: 'phrase' | 'terms' | 'model' | 'arbiter'; terms?: string[]; why?: string; score?: number }
-interface DraftRow { id: string; title: string; version: number; entryId: string | null; createdAt: string; dateStatus: string }
+interface DraftRow { id: string; title: string; version: number; entryId: string | null; createdAt: string; dateStatus: string; approvedAt: string | null; writing: Writing | null; from: string; to: string }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 const span = (e: Entry) => (e.worldFrom === e.worldTo ? e.worldFrom : `${e.worldFrom} to ${e.worldTo}`);
@@ -75,10 +77,22 @@ export function SessionLogGM() {
     if (d) setSel(d);
   }, [params, entries.data]);
   const [audioId, setAudioId] = useState('');
-  const sessions = useLoad<{ id: string; name: string; startedAt: string }[]>(() => w.call<any>('GET', '/audio/sessions').then((r) => (Array.isArray(r) ? r : r?.sessions ?? [])).catch(() => []), [w]);
+  const sessions = useLoad<{ id: string; name: string; startedAt: string; stoppedAt?: string | null }[]>(() => w.call<any>('GET', '/audio/sessions').then((r) => (Array.isArray(r) ? r : r?.sessions ?? [])).catch(() => []), [w]);
 
-  const create = () => act.run(async () => {
-    const d = await w.call<Draft>('POST', '/sessionlog/drafts', audioId ? { audioSessionId: audioId } : {});
+  // A draft of the same session that nobody approved yet: say so before making one more.
+  const [already, setAlready] = useState<DraftRow | null>(null);
+  const sameSession = () => {
+    const s = (sessions.data ?? []).find((x) => x.id === audioId);
+    const last = (entries.data ?? []).reduce((a, e) => (e.publishedAt > a ? e.publishedAt : a), '');
+    const from = s?.startedAt ?? last; const to = s ? s.stoppedAt ?? new Date().toISOString() : new Date().toISOString();
+    return (drafts.data ?? []).find((d) => !d.approvedAt && !d.entryId && d.to > from && d.from < to) ?? null;
+  };
+  const create = (anyway = false) => act.run(async () => {
+    const there = anyway ? null : sameSession();
+    setAlready(there);
+    if (there) return;
+    // The draft opens at once; the model's text comes into it when it is ready.
+    const d = await w.call<Draft>('POST', '/sessionlog/drafts', { background: true, ...(audioId ? { audioSessionId: audioId } : {}) });
     await drafts.reload();
     setSel(d.id);
   });
@@ -99,13 +113,22 @@ export function SessionLogGM() {
                 {(sessions.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name} · {day(s.startedAt)}</option>)}
               </select>
             </Field>
-            <button className="btn primary" disabled={act.busy} onClick={() => void create()}>{act.busy ? 'Drafting…' : 'Draft a summary'}</button>
+            <button className="btn primary" disabled={act.busy} onClick={() => void create()}>Draft a summary</button>
+            {already && (
+              <div className="stack tight" role="status" data-testid="draft-exists">
+                <span className="small">You already have a draft of this session that isn't approved yet: <strong>{already.title}</strong>, {day(already.createdAt)}.</span>
+                <div className="row">
+                  <button type="button" className="btn primary small" onClick={() => { setSel(already.id); setAlready(null); }}>Open it</button>
+                  <button type="button" className="btn small" disabled={act.busy} onClick={() => void create(true)}>Make another</button>
+                </div>
+              </div>
+            )}
           </div>
           <div className="card flush list">
             <h3 style={{ margin: 0, padding: '12px 14px' }}>Drafts</h3>
             {(drafts.data ?? []).length ? drafts.data!.map((d) => (
               <button key={d.id} type="button" className={`list-item${sel === d.id ? ' active' : ''}`} aria-current={(sel === d.id) || undefined} onClick={() => setSel(d.id)}>
-                <span className="stack tight grow"><strong>{d.title}</strong><span className="tiny muted">{day(d.createdAt)} · v{d.version}{d.entryId ? ' · published' : ''}</span></span>
+                <span className="stack tight grow"><strong>{d.title}</strong><span className="tiny muted">{day(d.createdAt)} · v{d.version}{d.writing ? ' · the model is working' : ''}{d.entryId ? ' · published' : ''}</span></span>
               </button>
             )) : <div style={{ padding: '0 14px 12px' }} className="muted small">No drafts yet.</div>}
           </div>
@@ -129,10 +152,19 @@ export function SessionLogGM() {
   );
 }
 
+/** How long ago, counting up. */
+function Since({ iso }: { iso: string }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  return <>{s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}</>;
+}
+
 function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onChange: () => void }) {
   const { w } = useWorld();
   const act = useAction();
-  const d = useLoad<Draft>(() => w.call('GET', `/sessionlog/drafts/${id}`), [w, id]);
+  const d = useLoad<Draft>(() => w.call('GET', `/sessionlog/drafts/${id}`), [w, id], ['sessionlog']);
+  const asking = useAction(); // the model's work, apart from act: editing and approving never wait for it
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
   const [instr, setInstr] = useState('');
@@ -141,19 +173,25 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
   const [done, setDone] = useState('');
   const [ask, setAsk] = useState(false);
 
+  // What the boxes were last filled with: text the GM is typing is never replaced by the model's.
+  const filled = useRef<{ text: string; title: string } | null>(null);
   useEffect(() => {
     if (!d.data) return;
-    setText(d.data.markdown); setTitle(d.data.title);
-    setProp(d.data.proposal ? { minutes: d.data.proposal.minutes, reason: d.data.proposal.reason, edit: false } : null);
+    const f = filled.current;
+    if (!f || text === f.text) setText(d.data.markdown);
+    if (!f || title === f.title) setTitle(d.data.title);
+    filled.current = { text: d.data.markdown, title: d.data.title };
     setLeaks(null);
-  }, [d.data?.version, d.data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d.data?.version, d.data?.id, d.data?.markdown, d.data?.title]); // eslint-disable-line react-hooks/exhaustive-deps
+  const proposal = JSON.stringify(d.data?.proposal ?? null);
+  useEffect(() => { const p = JSON.parse(proposal) as Proposal | null; setProp(p ? { minutes: p.minutes, reason: p.reason, edit: false } : null); }, [proposal]);
 
   const call = <T,>(method: string, path: string, body?: unknown) => w.call<T>(method, `/sessionlog/drafts/${id}${path}`, body);
   const reloadAll = async () => { await d.reload(); onChange(); };
 
   const save = () => act.run(async () => { await call('PUT', '', { markdown: text, title }); await reloadAll(); });
-  const revise = () => act.run(async () => { await call('POST', '/revise', { instruction: instr }); setInstr(''); await reloadAll(); });
-  const restore = (n: number) => act.run(async () => { await call('POST', '/restore', { version: n }); await reloadAll(); });
+  const revise = () => asking.run(async () => { await call('POST', '/revise', { instruction: instr }); setInstr(''); await reloadAll(); });
+  const restore = (n: number) => act.run(async () => { await call('POST', '/restore', { version: n }); filled.current = null; await reloadAll(); });
   const check = () => act.run(async () => setLeaks(await call('GET', '/leakcheck')));
   const date = (accept: boolean) => act.run(async () => { await call('POST', '/date', accept ? { accept: true, minutes: prop?.minutes, reason: prop?.reason } : { accept: false }); await reloadAll(); });
   const publish = (force: boolean) => act.run(async () => {
@@ -175,6 +213,8 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
     setAsk(true);
     await reloadAll();
   });
+  const stop = () => act.run(async () => { await call('POST', '/stop'); await reloadAll(); });
+  const writeAgain = () => asking.run(async () => { await call('POST', '/write'); await reloadAll(); });
   const remove = () => act.run(async () => { await call('DELETE', ''); onGone(); });
 
   if (!d.data) return d.error ? <ErrorBox error={d.error} /> : <Loading />;
@@ -182,7 +222,20 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
   const dirty = text !== dr.markdown || title !== dr.title;
   return (
     <div className="stack">
-      <ErrorBox error={act.error ?? d.error} />
+      <ErrorBox error={act.error ?? asking.error ?? d.error} />
+      {dr.writing && (
+        <div className="card row between" role="status" data-testid="model-writing">
+          <span className="small"><i className="fa-solid fa-spinner fa-spin" aria-hidden="true" /> {dr.writing.step === 'date' ? 'The summary is in. The model is working out how much time passed in the world' : dr.writing.step === 'revise' ? 'The model is revising this recap' : 'The model is writing this recap. Until then you see what was recorded'} (<Since iso={dr.writing.since} />). You can edit, approve or publish now; your own text is kept.</span>
+          <button type="button" className="btn small" disabled={act.busy} onClick={() => void stop()} data-testid="stop-model">Stop the model</button>
+        </div>
+      )}
+      {!dr.writing && dr.modelError && (
+        <div className="card stack tight" role="alert" data-testid="model-failed">
+          <strong>The model didn't write this recap</strong>
+          <span className="small">{dr.modelError} {dr.usedModel ? '' : 'Below is only what was recorded, mostly quotes from the table.'}</span>
+          <div className="row"><button type="button" className="btn primary small" disabled={asking.busy || !!dr.entryId} onClick={() => void writeAgain()} data-testid="write-again">Ask the model again</button></div>
+        </div>
+      )}
       {done && <div className="card" role="status">{done}</div>}
       <div className="card stack">
         <Field label="Title"><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></Field>
@@ -194,7 +247,7 @@ function Review({ id, onGone, onChange }: { id: string; onGone: () => void; onCh
           <button className="btn danger" disabled={act.busy} onClick={() => void remove()}>Delete draft</button>
         </div>
         <Field label="Ask the model to revise it"><input value={instr} onChange={(e) => setInstr(e.target.value)} placeholder="Make it shorter, and mention the lighthouse" maxLength={2000} /></Field>
-        <button className="btn" disabled={act.busy || !instr.trim() || dirty} onClick={() => void revise()}>Revise</button>
+        <button className="btn" disabled={asking.busy || !!dr.writing || !instr.trim() || dirty} onClick={() => void revise()}>Revise</button>
         {dirty && <p className="tiny muted">Save your edits before asking for a revision.</p>}
       </div>
 

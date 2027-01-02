@@ -118,6 +118,9 @@ semver; a version with a `-` is a pre-release.
 - Accessibility and focus, an addon: each person picks their own fonts, spacing, high contrast, colour-blind colours, bigger buttons, no movement, one-hand layout, read aloud and spoken turns and rolls; a focus view shows a player only the turn, their HP, the last rolls, live captions and four big buttons; and the GM can give a player up to three times as long on timed prompts. Guide: docs/ACCESSIBILITY.md
 
 ### Fixed
+- Drafting a recap never holds you up: the draft opens at once with what was recorded, the model writes into it in the
+  background, and you can stop it, edit or approve meanwhile. When the model doesn't answer the draft says why and offers
+  to ask again, and a second draft of the same session asks first ([docs/MODELS.md](docs/MODELS.md#ending-a-session))
 - A session where nothing happened makes no recap, and a recap still waiting for you is never replaced. While one waits, a
   new session can't start: approve the recap, or press Carry on as part 2 to go on with the same session. Earlier drafts
   all stay on Recaps to pick from ([docs/MODELS.md](docs/MODELS.md#ending-a-session))

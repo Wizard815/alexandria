@@ -407,8 +407,18 @@ To start a new session, approve the recap first. Every earlier draft stays on
 Recaps, so you can pick one: approving any draft about that session finishes
 it, and approving an older session's draft leaves the waiting one alone.
 
-With no chat model answering, the draft is built from the recorded data
-instead.
+The draft is there at once, built from the recorded data, and the model writes
+into it in the background. Recaps shows what the model is doing and for how
+long, with **Stop the model**; you can edit, approve or publish meanwhile, and
+text you saved is never replaced (the model's then only joins the versions).
+When the model fails or runs out of time, the draft says why and offers **Ask
+the model again**. The limit is 5 minutes for the summary or a revision and 2
+for the date change, waiting for a busy model included; a longer `timeoutMs` on
+the chat job raises it, and `ALX_RECAP_TIMEOUT_MS` sets it for all three.
+**Draft a summary** tells you when a draft of the same session already waits.
+API (GM): `POST /sessionlog/drafts` with `background: true` returns at once,
+`POST /sessionlog/drafts/:id/stop`, `POST /sessionlog/drafts/:id/write`; a draft
+has `writing` and `modelError`.
 
 **Add a note** on the card (or Prep → **Session wrap-up**, opened with
 **Open**) leaves a note for the next sessions: for Minerva, for every player,

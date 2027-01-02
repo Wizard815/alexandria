@@ -18,6 +18,7 @@ const T: Record<string, string> = {};
 const ID: Record<string, string> = {};
 let W = '';
 let modelOn = false;
+let hang = false; // the model takes the request and never answers
 const SL = () => `/api/worlds/${W}/sessionlog`;
 
 const GM_LINE = 'the baron is actually a vampire who feeds on the orphans of the lower docks';
@@ -40,6 +41,7 @@ const ok = async (method: string, url: string, token?: string, body?: unknown) =
 const fakeFetch: typeof fetch = async (input: any, init?: any) => {
   const url = String(input);
   if (!url.startsWith('http://fake/')) return fetch(input, init);
+  if (hang) return new Promise((_, no) => init.signal?.addEventListener('abort', () => no(new DOMException('Aborted', 'AbortError')), { once: true }));
   if (!modelOn) throw new Error('model down');
   const body = JSON.parse(init.body);
   const sys = String(body.messages[0].content);
@@ -369,6 +371,7 @@ test('SessionLog: the recap drafted when a session ends is about that night, all
     run(deps.db, 'DELETE FROM session_closing WHERE world_id = ?', W);
     rec('as_week1', 60 * 24 * 7 + 200, 60 * 24 * 7, 'We burned the old windmill down to the ground last week');
     const one_ = await ended('as_week1');
+    assert.equal(one_.modelFailed, true, 'the card says the model did not write it');
     assert.match(await text(one_.draftId), /old windmill/);
     // Approved: tonight is another session, with a recap of its own, and last week's stays on the list.
     await ok('POST', `${SL()}/closing/close`, T.gm);
@@ -557,4 +560,57 @@ test('SessionLog: a session where nothing happened makes no recap, and a recap t
     assert.equal((await settled()).ending, true);
     await ok('POST', `${SL()}/closing/close`, T.gm);
   } finally { stop(); }
+});
+
+test('SessionLog: a model that never answers holds nothing up: edit, stop, approve, ask again', async () => {
+  const draft = (id: string) => ok('GET', `${SL()}/drafts/${id}`, T.gm);
+  const quiet = async (id: string) => { for (let i = 0; i < 200; i++) { const x = await draft(id); if (!x.writing) return x; await new Promise((r) => setTimeout(r, 20)); } throw new Error('still writing'); };
+  const make = () => ok('POST', `${SL()}/drafts`, T.gm, { audioSessionId: 'as1', background: true });
+  const was = modelOn;
+  modelOn = true; hang = true;
+  try {
+    // There at once, from the data, while the model hangs.
+    const a = await make();
+    assert.equal(a.writing.step, 'summary'); assert.equal(a.usedModel, false); assert.match(a.markdown, /Saltmarsh/);
+    assert.equal((await call('POST', `${SL()}/drafts/${a.id}/stop`, T.jess)).status, 403);
+    assert.equal((await call('POST', `${SL()}/drafts/${a.id}/revise`, T.gm, { instruction: 'shorter' })).status, 409, 'one thing at a time');
+    await ok('PUT', `${SL()}/drafts/${a.id}`, T.gm, { markdown: 'By hand.' });
+    assert.equal((await ok('POST', `${SL()}/drafts/${a.id}/stop`, T.gm)).stopped, true);
+    const stopped = await quiet(a.id);
+    assert.equal(stopped.markdown, 'By hand.'); assert.match(stopped.modelError, /stopped/);
+    // Asked again, the model answers: a new version, and the error is gone.
+    hang = false;
+    await ok('POST', `${SL()}/drafts/${a.id}/write`, T.gm);
+    const wrote = await quiet(a.id);
+    assert.equal(wrote.modelError, null); assert.equal(wrote.usedModel, true); assert.equal(wrote.version, 3);
+    assert.match(wrote.markdown, /met the council/); assert.equal(wrote.dateStatus, 'pending');
+    hang = true;
+    const b = await make();
+    await ok('POST', `${SL()}/drafts/${b.id}/approve`, T.gm);
+    assert.ok((await quiet(b.id)).approvedAt, 'approving does not wait for the model');
+    // The time limit ends it by itself, and says so.
+    deps.env.ALX_RECAP_TIMEOUT_MS = '1000';
+    const c = await quiet((await make()).id);
+    assert.match(c.modelError, /no answer in 1 seconds/); assert.equal(c.usedModel, false); assert.match(c.markdown, /Saltmarsh/);
+    const rev = await call('POST', `${SL()}/drafts/${c.id}/revise`, T.gm, { instruction: 'shorter' });
+    assert.equal(rev.status, 504); assert.equal((await draft(c.id)).version, 1);
+    // Deleting a draft the model still works on is fine.
+    const e = await make();
+    await ok('DELETE', `${SL()}/drafts/${e.id}`, T.gm);
+    // The model down: the reason is on the draft.
+    hang = false; modelOn = false;
+    assert.match((await ok('POST', `${SL()}/drafts`, T.gm, { audioSessionId: 'as1' })).modelError, /model/);
+  } finally { hang = false; modelOn = was; delete deps.env.ALX_RECAP_TIMEOUT_MS; }
+});
+
+test('SessionLog: text saved while the model writes stays current, and the model\'s joins the versions', async () => {
+  const { keepModelText } = await import('../src/features/sessionlog/drafts.ts');
+  const was = modelOn; modelOn = false;
+  const a = await ok('POST', `${SL()}/drafts`, T.gm, { audioSessionId: 'as1' });
+  modelOn = was;
+  await ok('PUT', `${SL()}/drafts/${a.id}`, T.gm, { markdown: 'Mine.' });
+  keepModelText(deps, a.id, 1, 'The model text.', 'drafted by the model', null, true);
+  const x = await ok('GET', `${SL()}/drafts/${a.id}`, T.gm);
+  assert.equal(x.markdown.trim(), 'Mine.'); assert.equal(x.version, 2);
+  assert.match(x.versions[0].note, /your text was kept/);
 });
