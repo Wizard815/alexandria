@@ -6,6 +6,9 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- Trinkets: a hidden find can be something to play with on its page (a wooden owl, a box with rings, three candles, a mouse to
+  catch), and a find can give a piece that players carry in a satchel to a dial on another page. “Puzzle across pages” sets
+  up a whole one ([docs/LOCKS.md](docs/LOCKS.md#trinkets-and-puzzles-across-pages))
 - Minerva suggests which hidden pages and parts could go to which player, and the Game Master approves or keeps each one
   hidden ([docs/LOCKS.md](docs/LOCKS.md#let-minerva-find-what-to-share))
 - Player-only info, in the Base System ([docs/LOCKS.md](docs/LOCKS.md)): give a hidden part of a page (a LegendKeeper secret,

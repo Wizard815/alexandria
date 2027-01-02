@@ -7,8 +7,9 @@ import { availableLinks } from '../../lib/playerNav.ts';
 import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, useAction } from '../../ui/index.tsx';
 import { Chip } from '../../ui/blocks.tsx';
 import { MoreMenu } from '../../ui/MoreMenu.tsx';
+import { CANDLE_NAMES, CandleArt, DialArt, MouseArt, OwlArt, BoxArt, SHAPE_NAMES, ShapeArt } from './art.tsx';
 import { RUNES, RunePlate } from './puzzles.tsx';
-import type { FullPuzzle, GmView, PageParts, PuzzleType, Suggestion, Suggestions, Thing } from './types.ts';
+import type { FullPuzzle, GmView, Look, PageParts, PuzzleType, Shape, Suggestion, Suggestions, Thing } from './types.ts';
 
 interface PageRef { id: string; title: string; visibility?: string; kind?: string }
 const PUZZLES: Record<PuzzleType, [string, string]> = {
@@ -17,7 +18,22 @@ const PUZZLES: Record<PuzzleType, [string, string]> = {
   letters: ['Shuffled letters', 'Players put the letters of a word back in order.'],
   cipher: ['Cipher wheel', 'Every letter of a message is moved along the alphabet. Players turn a wheel until it reads right.'],
   runes: ['Runes', 'Players press symbols in the right order. Put the order in a page, a picture or a rhyme.'],
+  candles: ['Three candles', 'Players light them in the right order.'],
+  rings: ['A box with rings', 'Players turn three rings until the line on them runs straight.'],
+  chase: ['A mouse to catch', 'It gets away a few times first.'],
+  dial: ['A dial with empty hollows', 'Players find its pieces on other pages, carry them here and put them in.'],
 };
+const SHAPES = Object.keys(SHAPE_NAMES) as Shape[];
+/** What something hidden is, in one choice: how it looks, or the game it is. */
+type What = 'glint' | 'owl' | 'box' | 'candles' | 'chase' | 'rings' | 'dial';
+const WHATS: Record<What, [string, string]> = {
+  glint: ['A small glint', 'Faint, for players who look closely.'], owl: ['A wooden owl', 'Good for a line of lore. It stays, and says it again.'], box: ['A small box', 'With a riddle or runes to open it, if you like.'],
+  candles: PUZZLES.candles, chase: PUZZLES.chase, rings: PUZZLES.rings, dial: PUZZLES.dial,
+};
+const ON_PAGE: PuzzleType[] = ['candles', 'chase', 'rings', 'dial'];
+const whatOf = (t?: Thing): What => (!t ? 'glint' : ON_PAGE.includes(t.puzzle.type) ? t.puzzle.type as What : t.look === 'owl' || t.look === 'box' ? t.look : 'glint');
+const blank = (k: What): FullPuzzle => (k === 'candles' ? { type: k, order: [] } : k === 'chase' ? { type: k, times: 3 } : k === 'dial' ? { type: k, shapes: ['sun', 'moon', 'flame'] } : k === 'rings' ? { type: k } : { type: 'none' });
+const LookArt = ({ look }: { look: Look }) => <span className="lk-look" aria-hidden="true">{look === 'owl' ? <OwlArt size={34} /> : look === 'mouse' ? <MouseArt size={44} /> : look === 'box' ? <BoxArt size={44} /> : look === 'candles' ? <CandleArt n={1} lit /> : look === 'dial' ? <DialArt size={42} /> : null}</span>;
 const usePlayers = () => useWorld().members.filter((m) => m.role === 'player');
 /** Pages of the app something can be hidden on, by the name players know. */
 function usePlaces() {
@@ -46,7 +62,7 @@ function PuzzleFields({ value, onChange, allowNone }: { value: FullPuzzle; onCha
   return (
     <>
       <Field label="How it opens" help={PUZZLES[value.type][1]}>
-        <select value={value.type} onChange={(e) => set({ type: e.target.value as PuzzleType })}>{(Object.keys(PUZZLES) as PuzzleType[]).filter((k) => allowNone || k !== 'none').map((k) => <option key={k} value={k}>{PUZZLES[k][0]}</option>)}</select>
+        <select value={value.type} onChange={(e) => set({ type: e.target.value as PuzzleType })}>{(Object.keys(PUZZLES) as PuzzleType[]).filter((k) => !ON_PAGE.includes(k) && (allowNone || k !== 'none')).map((k) => <option key={k} value={k}>{PUZZLES[k][0]}</option>)}</select>
       </Field>
       {value.type === 'word' && <Field label="What opens it" help="One per line when several answers are right. Capitals, spaces and punctuation don't matter."><textarea rows={2} value={(value.answers ?? []).join('\n')} onChange={(e) => set({ answers: e.target.value.split('\n') })} /></Field>}
       {value.type === 'letters' && <Field label="The word" help="3 to 24 letters."><input value={value.word ?? ''} maxLength={40} onChange={(e) => set({ word: e.target.value })} /></Field>}
@@ -62,8 +78,33 @@ function PuzzleFields({ value, onChange, allowNone }: { value: FullPuzzle; onCha
   );
 }
 
+/** The games played on the page. */
+function GameFields({ value, onChange }: { value: FullPuzzle; onChange: (p: FullPuzzle) => void }) {
+  const set = (b: Partial<FullPuzzle>) => onChange({ ...value, ...b });
+  const order = value.order ?? [];
+  const shapes = value.shapes ?? [];
+  return (
+    <>
+      {value.type === 'candles' && (
+        <div className="stack tight"><b className="small">The right order</b>
+          <div className="row wrap">{order.length ? order.map((n) => <Chip key={n} tone="gold">{CANDLE_NAMES[n]}</Chip>) : <span className="small muted">Press the candles in order.</span>}{order.length > 0 && <button type="button" className="btn small ghost" onClick={() => set({ order: [] })}>Start over</button>}</div>
+          <div className="lk-candles" role="group" aria-label="Candles">{[2, 1, 0].map((n) => <button key={n} type="button" className="lk-thing" aria-label={CANDLE_NAMES[n]} aria-pressed={order.includes(n)} disabled={order.includes(n)} onClick={() => set({ order: [...order, n] })}><CandleArt n={n} lit={order.includes(n)} /></button>)}</div>
+        </div>
+      )}
+      {value.type === 'chase' && <Field label="How often it must be caught"><select value={value.times ?? 3} onChange={(e) => set({ times: Number(e.target.value) })}>{[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>}
+      {value.type === 'dial' && (
+        <div className="stack tight"><b className="small">The pieces it takes (2 to 5)</b>
+          <div className="row wrap" role="group" aria-label="The pieces it takes">{SHAPES.map((x) => <button key={x} type="button" className={`btn small${shapes.includes(x) ? ' on' : ''}`} aria-pressed={shapes.includes(x)} onClick={() => set({ shapes: SHAPES.filter((y) => (y === x ? !shapes.includes(x) : shapes.includes(y))) })}><ShapeArt shape={x} size={22} /> {SHAPE_NAMES[x]}</button>)}</div>
+          <span className="small muted">Then hide something else for each piece, and choose the piece under “What they get”.</span>
+        </div>
+      )}
+      {(value.type === 'candles' || value.type === 'dial') && <Field label={value.type === 'candles' ? 'Clue beside them (optional)' : 'Words beside it (optional)'} help={value.type === 'candles' ? 'Or leave it empty and put the clue in the page itself.' : undefined}><textarea rows={2} maxLength={600} value={value.question ?? ''} onChange={(e) => set({ question: e.target.value })} /></Field>}
+    </>
+  );
+}
+
 /** Make or change a locked page (door) or a hidden find (mark). */
-function ThingModal({ kind, thing, page, onClose, onSaved }: { kind: 'door' | 'mark'; thing?: Thing; page?: PageRef; onClose: () => void; onSaved?: () => void }) {
+function ThingModal({ kind, thing, page, things = [], onClose, onSaved }: { kind: 'door' | 'mark'; thing?: Thing; things?: Thing[]; page?: PageRef; onClose: () => void; onSaved?: () => void }) {
   const { w } = useWorld();
   const places = usePlaces();
   const act = useAction();
@@ -73,18 +114,25 @@ function ThingModal({ kind, thing, page, onClose, onSaved }: { kind: 'door' | 'm
   const [label, setLabel] = useState(thing?.label ?? named(page));
   const [hint, setHint] = useState(thing?.hint ?? '');
   const [puzzle, setPuzzle] = useState<FullPuzzle>(thing?.puzzle ?? { type: door ? 'word' : 'none' });
+  const [what, setWhat] = useState<What>(whatOf(thing));
+  const game = ON_PAGE.includes(what as PuzzleType);
+  const dials = things.filter((t) => t.puzzle.type === 'dial' && t.id !== thing?.id);
+  const [piece, setPiece] = useState(thing?.reward.piece ? `${thing.reward.piece.of}|${thing.reward.piece.shape}` : '');
+  const givenBy = (of: string, shape: Shape) => things.find((t) => t.id !== thing?.id && t.reward.piece?.of === of && t.reward.piece.shape === shape);
   const [finder, setFinder] = useState(thing?.opens === 'finder');
   const [inside, setInside] = useState(true);
-  const [spots, setSpots] = useState<{ at: string; label: string }[]>(thing?.spots.map((s) => ({ at: s.at, label: s.title ?? places.find((p) => p.at === s.at)?.label ?? s.at.slice(4) })) ?? []);
+  const [spots, setSpots] = useState<{ at: string; label: string; top?: boolean }[]>(thing?.spots.map((s) => ({ at: s.at, top: !!s.top, label: s.title ?? places.find((p) => p.at === s.at)?.label ?? s.at.slice(4) })) ?? []);
   const [text, setText] = useState(thing?.reward.text ?? '');
   const [item, setItem] = useState(thing?.reward.item ?? '');
   const [qty, setQty] = useState(String(thing?.reward.qty ?? 1));
   const [money, setMoney] = useState(thing?.reward.cp ? coins(thing.reward.cp) : '');
-  const addSpot = (s: { at: string; label: string }) => setSpots((l) => (l.some((x) => x.at === s.at) ? l : [...l, s]));
+  const addSpot = (s: { at: string; label: string }) => setSpots((l) => (l.some((x) => x.at === s.at) ? l : game ? [{ ...s, top: l[0]?.top }] : [...l, s]));
+  const choose = (k: What) => { setWhat(k); if (ON_PAGE.includes(k as PuzzleType)) { setPuzzle(thing?.puzzle.type === k ? thing.puzzle : blank(k)); setSpots((l) => l.slice(0, 1)); } else if (game) setPuzzle({ type: 'none' }); if (!label.trim() || Object.values(WHATS).some((x) => x[0] === label)) setLabel(k === 'glint' ? '' : WHATS[k][0]); };
+  const unready = !door && (!spots.length || (puzzle.type === 'candles' && (puzzle.order ?? []).length < 3) || (puzzle.type === 'dial' && (puzzle.shapes ?? []).length < 2));
   const save = () => act.run(async () => {
     const cp = money.trim() ? parseCoins(money) : 0;
     if (cp === null || cp < 0) throw new Error('Write the coins like "12 gp 5 sp"');
-    const body = { label, hint, puzzle, opens: finder ? 'finder' : 'party', reward: { text, item, qty: Number(qty) || 1, cp }, ...(door ? {} : { spots: spots.map((s) => s.at) }) };
+    const body = { label, hint, puzzle, opens: finder ? 'finder' : 'party', reward: { text, item, qty: Number(qty) || 1, cp, ...(piece && what !== 'dial' ? { piece: { of: piece.split('|')[0], shape: piece.split('|')[1] } } : {}) }, ...(door ? {} : { look: what, spots: spots.map((s) => ({ at: s.at, top: !!s.top })) }) };
     if (thing) await w.call('PATCH', `/locks/things/${thing.id}`, body);
     else await w.call('POST', '/locks/things', { ...body, kind, ...(pg ? { pageId: pg.id, inside } : {}) });
     onSaved?.();
@@ -94,17 +142,24 @@ function ThingModal({ kind, thing, page, onClose, onSaved }: { kind: 'door' | 'm
     <Modal title={thing ? `Change “${thing.label}”` : door ? 'Lock a page' : 'Hide something to find'} onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {door && !thing && <PagePick label="The page to lock" value={pg} onPick={(p) => { setPg(p); setLabel(named(p)); }} />}
+        {!door && <Field label="What it is" help={WHATS[what][1]}><select value={what} onChange={(e) => choose(e.target.value as What)}>{(Object.keys(WHATS) as What[]).map((k) => <option key={k} value={k}>{WHATS[k][0]}</option>)}</select></Field>}
         <Field label={door ? 'Name on the door' : 'What it is called'} help={door ? 'Players see this in the library and on their Secrets page. Nothing else of the page reaches them until it opens.' : 'Players see this once they find it.'}><input value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} /></Field>
         {!door && (
           <div className="stack tight">
             <b className="small">Where it is hidden</b>
-            <span className="small muted">A small mark shows at the end of that page. With more than one place, players must find every piece.</span>
-            {spots.length > 0 && <div className="row wrap">{spots.map((s) => <button key={s.at} type="button" className="chip" aria-label={`Take away ${s.label}`} onClick={() => setSpots((l) => l.filter((x) => x.at !== s.at))}><i className={`fa-solid ${s.at.startsWith('page:') ? 'fa-file-lines' : 'fa-window-maximize'}`} aria-hidden="true" /> {s.label} ✕</button>)}</div>}
+            <span className="small muted">{game ? 'One page: this is played right there.' : 'With more than one place, players must find every piece.'}</span>
+            {spots.map((s) => (
+              <div key={s.at} className="row wrap lk-spot">
+                <span className="grow"><i className={`fa-solid ${s.at.startsWith('page:') ? 'fa-file-lines' : 'fa-window-maximize'}`} aria-hidden="true" /> {s.label}</span>
+                <select className="input" aria-label={`Where on ${s.label}`} value={s.top ? 'top' : 'end'} onChange={(e) => setSpots((l) => l.map((x) => (x.at === s.at ? { ...x, top: e.target.value === 'top' } : x)))}><option value="end">At the end of the page</option><option value="top">On a shelf at the top</option></select>
+                <button type="button" className="icon-btn" aria-label={`Take away ${s.label}`} onClick={() => setSpots((l) => l.filter((x) => x.at !== s.at))}><i className="fa-solid fa-xmark" aria-hidden="true" /></button>
+              </div>
+            ))}
             <select className="input" aria-label="Hide it on a page of the app" value="" onChange={(e) => { const p = places.find((x) => x.at === e.target.value); if (p) addSpot(p); }}><option value="">A page of the app…</option>{places.map((p) => <option key={p.at} value={p.at}>{p.label}</option>)}</select>
             <PagePick label="Or a library page" value={null} onPick={(p) => { if (p) addSpot({ at: `page:${p.id}`, label: p.title }); }} />
           </div>
         )}
-        <PuzzleFields value={puzzle} onChange={setPuzzle} allowNone={!door} />
+        {game ? <GameFields value={puzzle} onChange={setPuzzle} /> : <PuzzleFields value={puzzle} onChange={setPuzzle} allowNone={!door} />}
         <Field label="Hint (optional)" help="Players can read this from the start. To sell a hint instead, leave this empty and use “Sell through the Broker” later."><input value={hint} maxLength={600} onChange={(e) => setHint(e.target.value)} /></Field>
         <details open={!door || !!(text || item || money)}>
           <summary>{door ? 'Also give a reward (optional)' : 'What they get'}</summary>
@@ -115,13 +170,63 @@ function ThingModal({ kind, thing, page, onClose, onSaved }: { kind: 'door' | 'm
               <Field label="How many"><input inputMode="numeric" style={{ width: 80 }} value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, '').slice(0, 4))} /></Field>
               <Field label="Coins"><input style={{ width: 130 }} placeholder="12 gp 5 sp" value={money} onChange={(e) => setMoney(e.target.value)} /></Field>
             </div>
+            {!door && what !== 'dial' && dials.length > 0 && (
+              <Field label="A piece for a dial" help="It goes into their satchel, and they carry it to the dial.">
+                <select value={piece} onChange={(e) => setPiece(e.target.value)}><option value="">No piece</option>
+                  {dials.flatMap((t) => (t.puzzle.shapes ?? []).map((x) => { const by = givenBy(t.id, x); return <option key={`${t.id}|${x}`} value={`${t.id}|${x}`}>{SHAPE_NAMES[x]} for “{t.label}”{by ? ` (also from “${by.label}”)` : ''}</option>; }))}
+                </select>
+              </Field>
+            )}
             {!door && !thing && <PagePick label="A page it opens (optional)" help="That page is locked until this is found." value={pg} onPick={setPg} />}
           </div>
         </details>
         <Field label="Who it is for"><select value={finder ? 'finder' : 'party'} onChange={(e) => setFinder(e.target.value === 'finder')}><option value="party">The whole party, once anyone solves it</option><option value="finder">Only the player who solves it</option></select></Field>
         {pg && !thing && <label className="lk-check"><input type="checkbox" checked={inside} onChange={(e) => setInside(e.target.checked)} /><span>Also lock the pages inside it</span></label>}
         <ErrorBox error={act.error} />
-        <div className="row"><button className="btn primary" disabled={act.busy || (door && !thing && !pg) || (!door && !spots.length)}>{thing ? 'Save' : door ? 'Lock it' : 'Hide it'}</button><button type="button" className="btn ghost" onClick={onClose}>Cancel</button></div>
+        <div className="row"><button className="btn primary" disabled={act.busy || (door && !thing && !pg) || unready}>{thing ? 'Save' : door ? 'Lock it' : 'Hide it'}</button><button type="button" className="btn ghost" onClick={onClose}>Cancel</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** A puzzle across pages in one go: a dial, something on other pages for each of its three pieces, and an owl. Each is an ordinary find afterwards. */
+function SetModal({ onClose, onDone }: { onClose: () => void; onDone: (s: string) => void }) {
+  const { w } = useWorld();
+  const places = usePlaces();
+  const act = useAction();
+  const first = (...ids: string[]) => ids.map((x) => `app:${x}`).find((x) => places.some((p) => p.at === x)) ?? places[0]?.at ?? '';
+  const [at, setAt] = useState<Record<string, string>>({ dial: first('people', 'map'), candles: first('library'), chase: first('tavern', 'broker', 'messages'), rings: first('inventory'), owl: first('home') });
+  const [text, setText] = useState('');
+  const [lore, setLore] = useState('');
+  const [pg, setPg] = useState<PageRef | null>(null);
+  const rows: [string, string][] = [['dial', 'The star dial'], ['candles', 'Three candles (ember shard)'], ['chase', 'A mouse to catch (moon shard)'], ['rings', 'A box with rings (sun shard)'], ['owl', 'A wooden owl (your line of lore)']];
+  const save = () => act.run(async () => {
+    const made: string[] = [];
+    const make = async (b: object) => { const { id } = await w.call<{ id: string }>('POST', '/locks/things', { kind: 'mark', ...b }); made.push(id); return id; };
+    try {
+      const of = await make({ label: 'The star dial', spots: [{ at: at.dial, top: true }], puzzle: { type: 'dial', shapes: ['sun', 'moon', 'flame'] }, reward: { text }, ...(pg ? { pageId: pg.id, inside: true } : {}) });
+      await make({ label: 'Three candles', spots: [{ at: at.candles, top: true }], puzzle: { type: 'candles', order: [0, 1, 2], question: 'First the one that wears the glass,\nthen the tallest in its class,\nred comes last, or none will pass.' }, reward: { piece: { of, shape: 'flame' } } });
+      await make({ label: 'A thieving mouse', spots: [{ at: at.chase }], puzzle: { type: 'chase', times: 3 }, reward: { piece: { of, shape: 'moon' } } });
+      await make({ label: 'The ringed box', spots: [{ at: at.rings }], puzzle: { type: 'rings' }, reward: { piece: { of, shape: 'sun' } } });
+      if (lore.trim()) await make({ label: 'The wooden owl', look: 'owl', spots: [{ at: at.owl, top: true }], opens: 'finder', reward: { text: lore } });
+    } catch (e) {
+      // All of it or none: what was made is taken away again.
+      for (const id of made.reverse()) await w.call('DELETE', `/locks/things/${id}`).catch(() => {});
+      throw e;
+    }
+    onDone('Hidden. Players can find it now.');
+    onClose();
+  });
+  return (
+    <Modal title="Hide a puzzle across pages" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <p className="muted" style={{ margin: 0 }}>Players find three shards on different pages and carry them to a star dial. You can change or move each part afterwards.</p>
+        {rows.map(([k, name]) => <Field key={k} label={name}><select value={at[k]} onChange={(e) => setAt((x) => ({ ...x, [k]: e.target.value }))}>{places.map((p) => <option key={p.at} value={p.at}>{p.label}</option>)}</select></Field>)}
+        <Field label="What the owl says" help="Leave it empty for no owl."><textarea rows={2} maxLength={4000} value={lore} onChange={(e) => setLore(e.target.value)} /></Field>
+        <Field label="What players read when the dial opens"><textarea rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+        <PagePick label="A page it opens (optional)" help="That page, and what is inside it, is locked until then." value={pg} onPick={setPg} />
+        <ErrorBox error={act.error} />
+        <div className="row"><button className="btn primary" disabled={act.busy || (!text.trim() && !pg)}>Hide it all</button><button type="button" className="btn ghost" onClick={onClose}>Cancel</button></div>
       </form>
     </Modal>
   );
@@ -176,21 +281,22 @@ function OpenForModal({ thing, onClose }: { thing: Thing; onClose: () => void })
   );
 }
 
-function ThingRow({ t, onEdit, onSell, onOpen }: { t: Thing; onEdit: () => void; onSell: () => void; onOpen: () => void }) {
+function ThingRow({ t, things, onEdit, onSell, onOpen }: { t: Thing; things: Thing[]; onEdit: () => void; onSell: () => void; onOpen: () => void }) {
   const { w, info } = useWorld();
   const places = usePlaces();
   const act = useAction();
   const door = t.kind === 'door';
   const unseen = t.spots.filter((s) => !s.seen);
   const solved = t.progress.filter((p) => p.solvedAt);
-  const gives = [t.reward.item && `${t.reward.qty > 1 ? `${t.reward.qty} × ` : ''}${t.reward.item}`, t.reward.cp && coins(t.reward.cp), t.reward.text && 'a text'].filter(Boolean).join(', ');
+  const gives = [t.reward.item && `${t.reward.qty > 1 ? `${t.reward.qty} × ` : ''}${t.reward.item}`, t.reward.cp && coins(t.reward.cp), t.reward.text && 'a text', t.reward.piece && `${SHAPE_NAMES[t.reward.piece.shape].toLowerCase()} for “${things.find((x) => x.id === t.reward.piece!.of)?.label ?? 'a dial that is gone'}”`].filter(Boolean).join(', ');
   return (
     <div className="card stack tight" data-testid="lock-row">
       <div className="lk-row">
         <div className="stack tight">
-          <b><i className={`fa-solid ${door ? 'fa-lock' : 'fa-star-of-life'}`} aria-hidden="true" /> {t.label}</b>
+          <b className="lk-name">{door || t.look === 'glint' ? <i className={`fa-solid ${door ? 'fa-lock' : 'fa-star-of-life'}`} aria-hidden="true" /> : <LookArt look={t.look} />} {t.label}</b>
           {t.page && <span className="small muted">{door ? 'Page' : 'Opens the page'}: {t.page.title ?? 'deleted'}{t.pages > 1 ? ` and ${t.pages - 1} inside it` : ''}</span>}
           {!door && <span className="small muted">Hidden on: {t.spots.map((s) => s.title ?? places.find((p) => p.at === s.at)?.label ?? s.at.slice(4)).join(', ')}</span>}
+          {t.puzzle.type === 'dial' && <span className="row wrap">{(t.puzzle.shapes ?? []).map((x) => { const by = things.filter((y) => y.reward.piece?.of === t.id && y.reward.piece.shape === x); return <Chip key={x} tone={by.length ? undefined : 'red'}>{SHAPE_NAMES[x]}: {by.length ? by.map((y) => `“${y.label}”`).join(', ') : 'nothing gives it yet'}</Chip>; })}</span>}
           <span className="small">{PUZZLES[t.puzzle.type][0]}{t.answer && <>: <span className="lk-answer">{t.answer}</span></>}</span>
           {gives && <span className="small muted">Gives: {gives}</span>}
         </div>
@@ -200,14 +306,14 @@ function ThingRow({ t, onEdit, onSell, onOpen }: { t: Thing; onEdit: () => void;
           { label: 'Open it for…', icon: 'fa-lock-open', run: onOpen },
           { label: 'Close it again for everyone', icon: 'fa-rotate-left', hidden: !t.progress.length, run: () => { if (window.confirm(`Close “${t.label}” again? Players have to solve it once more. Rewards they got stay theirs, and it gives the reward again.`)) void act.run(() => w.call('POST', `/locks/things/${t.id}/reset`, {})); } },
           { label: t.active ? 'Put it away for now' : 'Bring it back', icon: t.active ? 'fa-eye-slash' : 'fa-eye', run: () => void act.run(() => w.call('PATCH', `/locks/things/${t.id}`, { active: !t.active })) },
-          { label: door ? 'Take the lock off' : 'Delete', icon: 'fa-trash', danger: true, run: () => { if (window.confirm(t.page ? `Remove “${t.label}”? The page “${t.page.title ?? ''}” goes back to who could read it before it was locked.` : `Delete “${t.label}”?`)) void act.run(() => w.call('DELETE', `/locks/things/${t.id}`)); } },
+          { label: door ? 'Take the lock off' : 'Delete', icon: 'fa-trash', danger: true, run: () => { if (window.confirm(t.page ? `Remove “${t.label}”? The page “${t.page.title ?? ''}” goes back to who could read it before it was locked.` : `Delete “${t.label}”?${t.puzzle.type === 'dial' ? ' Its pieces go from every satchel.' : ''}`)) void act.run(() => w.call('DELETE', `/locks/things/${t.id}`)); } },
         ]} />
       </div>
       <div className="row wrap">
         {!t.active && <Chip icon="fa-eye-slash">Put away: players don't see it</Chip>}
         <Chip icon={t.opens === 'party' ? 'fa-users' : 'fa-user'}>{t.opens === 'party' ? 'For the party' : 'For who finds it'}</Chip>
         {solved.map((p) => <Chip key={p.who} tone="teal" icon="fa-check" title={when(p.solvedAt)}>{p.who === 'party' ? (p.by ? `Opened by ${p.by}` : 'Opened by you') : `${p.name} has it`}</Chip>)}
-        {t.progress.filter((p) => !p.solvedAt && p.found > 0).map((p) => <Chip key={p.who} tone="gold">{p.name}: {t.spots.length > 1 ? `${p.found} of ${t.spots.length} pieces` : 'found, not solved'}</Chip>)}
+        {t.progress.filter((p) => !p.solvedAt && p.found > 0).map((p) => <Chip key={p.who} tone="gold">{p.name}: {t.spots.length > 1 ? `${p.found} of ${t.spots.length} pieces` : 'found, not finished'}</Chip>)}
         {unseen.length > 0 && <Chip tone="red" icon="fa-triangle-exclamation" title="A mark on a page players can't open can't be found">{unseen.length === 1 ? 'One place is' : `${unseen.length} places are`} on a page not all players can open</Chip>}
       </div>
       <ErrorBox error={act.error} />
@@ -347,6 +453,7 @@ export function LocksPage() {
   const [opening, setOpening] = useState<Thing | null>(null);
   const [giving, setGiving] = useState<'page' | 'part' | null>(null);
   const [said, setSaid] = useState('');
+  const [set, setSet] = useState(false);
   const act = useAction();
   if (list.error) return <div className="page"><ErrorBox error={list.error} /></div>;
   if (!list.data) return <div className="page"><Loading /></div>;
@@ -358,6 +465,7 @@ export function LocksPage() {
       <PageHead title="Locks & finds" lead="Give players what only they may read, lock a page behind a code word, and hide things for players to find.">
         {tab === 'door' && <button type="button" className="btn primary" onClick={() => setMaking({ kind: 'door' })}>Lock a page</button>}
         {tab === 'mark' && <button type="button" className="btn primary" onClick={() => setMaking({ kind: 'mark' })}>Hide something</button>}
+        {tab === 'mark' && <button type="button" className="btn" onClick={() => setSet(true)}>Puzzle across pages</button>}
         {tab === 'owned' && <button type="button" className="btn primary" onClick={() => setGiving('part')}>Give a hidden part</button>}
         {tab === 'owned' && <button type="button" className="btn" onClick={() => setGiving('page')}>Give a whole page</button>}
       </PageHead>
@@ -365,8 +473,8 @@ export function LocksPage() {
       <ErrorBox error={act.error} />
       <Tabs label="Locks and finds" value={tab} onChange={(t) => { setTab(t); setSaid(''); }} items={[['owned', 'For one player'], ['door', 'Locked pages'], ['mark', 'Hidden finds']]} />
       <div className="stack" style={{ marginTop: 12 }}>
-        {tab !== 'owned' && (rows.length ? rows.map((t) => <ThingRow key={t.id} t={t} onEdit={() => setMaking({ kind: t.kind, thing: t })} onSell={() => setSelling(t)} onOpen={() => setOpening(t)} />)
-          : <Empty>{tab === 'door' ? 'No locked pages yet. Players see that a locked page is there, and the right code word opens it.' : 'Nothing hidden yet. Put a small mark on a library page or a page of the app, and choose what players get for finding it.'}</Empty>)}
+        {tab !== 'owned' && (rows.length ? rows.map((t) => <ThingRow key={t.id} t={t} things={d.things} onEdit={() => setMaking({ kind: t.kind, thing: t })} onSell={() => setSelling(t)} onOpen={() => setOpening(t)} />)
+          : <Empty>{tab === 'door' ? 'No locked pages yet. Players see that a locked page is there, and the right code word opens it.' : 'Nothing hidden yet. Put something on a library page or a page of the app, from a faint glint to a box with rings, and choose what players get for it. “Puzzle across pages” sets up a whole one.'}</Empty>)}
         {tab === 'owned' && <SuggestBox />}
         {tab === 'owned' && (owners.length ? owners.map((id) => {
           const mine = d.owned.filter((o) => o.ownerId === id);
@@ -394,7 +502,8 @@ export function LocksPage() {
           );
         }) : <Empty>No player has anything of their own yet. Give a player a hidden part of a page, such as a LegendKeeper secret, or a whole page.</Empty>)}
       </div>
-      {making && <ThingModal key={making.thing?.id ?? making.kind} kind={making.kind} thing={making.thing} onClose={() => setMaking(null)} />}
+      {making && <ThingModal key={making.thing?.id ?? making.kind} kind={making.kind} thing={making.thing} things={d.things} onClose={() => setMaking(null)} />}
+      {set && <SetModal onClose={() => setSet(false)} onDone={setSaid} />}
       {selling && <SellModal thing={selling} onClose={() => setSelling(null)} onDone={setSaid} />}
       {opening && <OpenForModal thing={opening} onClose={() => setOpening(null)} />}
       {giving === 'page' && <OwnerModal onClose={() => setGiving(null)} />}

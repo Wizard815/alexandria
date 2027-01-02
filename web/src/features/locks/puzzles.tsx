@@ -2,6 +2,7 @@
 import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { useWorld } from '../../lib/world.tsx';
 import { ErrorBox, useAction } from '../../ui/index.tsx';
+import { RingsArt } from './art.tsx';
 import type { Answer, Door } from './types.ts';
 
 /** In the order of RUNE_NAMES (librarian/src/features/locks/puzzles.ts). */
@@ -37,6 +38,7 @@ export function PuzzleBox({ door, onSolved }: { door: Door; onSolved: (a: Extrac
       {p.type === 'letters' && <Letters {...props} letters={p.letters ?? []} />}
       {p.type === 'cipher' && <Cipher {...props} text={p.text ?? ''} />}
       {p.type === 'runes' && <Runes {...props} length={p.length ?? 3} />}
+      {p.type === 'rings' && <Rings {...props} start={p.turned ?? [0, 0, 0]} />}
     </div>
   );
 }
@@ -113,6 +115,25 @@ function Runes({ attempt, busy, length }: { attempt: Try; busy: boolean; length:
         {order.length > 0 && <button type="button" className="btn small ghost" onClick={() => setOrder([])}>Start over</button>}
       </div>
       <RunePlate disabled={busy} lit={order} onPress={(n) => void press(n)} />
+    </div>
+  );
+}
+
+function Rings({ attempt, busy, start }: { attempt: Try; busy: boolean; start: number[] }) {
+  const [by, setBy] = useState([0, 0, 0]);
+  const at = by.map((n, i) => n + start[i]);
+  const turnOne = (i: number) => {
+    const next = by.map((n, j) => (i === j ? n + 1 : n));
+    setBy(next);
+    if (next.every((n, j) => (n + start[j]) % 4 === 0)) void attempt(next);
+  };
+  return (
+    <div className="stack">
+      <p className="muted" style={{ margin: 0 }}>Turn the rings until one gold line runs from the rim to the middle.</p>
+      <RingsArt turned={at} />
+      <div className="row wrap" style={{ justifyContent: 'center' }}>
+        {['Outer ring', 'Middle ring', 'Inner ring'].map((name, i) => <button key={name} type="button" className="btn" disabled={busy} aria-label={`Turn the ${name.toLowerCase()}. Its line points ${['up', 'right', 'down', 'left'][at[i] % 4]}`} onClick={() => turnOne(i)}><i className="fa-solid fa-rotate-right" aria-hidden="true" /> {name.split(' ')[0]}</button>)}
+      </div>
     </div>
   );
 }

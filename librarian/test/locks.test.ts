@@ -187,6 +187,93 @@ test('Locks_Finds: marks show only where they are, pieces add up, the puzzle com
   assert.equal((await ok('GET', A('/locks'), T.jess)).finds[0].label, 'The torn map');
 });
 
+test('Locks_Trinkets: objects are played on their page, pieces go into a satchel and a dial on another page, and nothing tells what is where', async () => {
+  const pg = await page('Places/Guild.md', 'The guild of lamplighters.', 'party');
+  const hidden = await page('Places/Cellar.md', 'ZQXCELLAR', 'gm');
+  const make = (b: any) => ok('POST', A('/locks/things'), T.gm, { kind: 'mark', ...b });
+  const bad = async (b: any) => assert.equal((await call('POST', A('/locks/things'), T.gm, { kind: 'mark', label: 'x', ...b })).status, 400, JSON.stringify(b));
+  await bad({ spots: ['app:map'], puzzle: { type: 'dial', shapes: ['sun', 'sun'] } });
+  await bad({ spots: ['app:map', 'app:people'], puzzle: { type: 'rings' } });
+  await bad({ spots: ['app:map'], puzzle: { type: 'candles', order: [0, 1, 1] } });
+  await bad({ spots: ['app:map'], reward: { piece: { of: 'nope', shape: 'sun' } } });
+  assert.equal((await call('POST', A('/locks/things'), T.gm, { kind: 'door', pageId: hidden.id, puzzle: { type: 'rings' } })).status, 400);
+
+  const dial = await make({ label: 'ZQXDIAL', spots: [{ at: 'app:people', top: true }], puzzle: { type: 'dial', shapes: ['sun', 'moon', 'flame'] }, reward: { text: 'ZQXDOOR', cp: 500 } });
+  await bad({ spots: ['app:map'], reward: { piece: { of: dial.id, shape: 'leaf' } } });
+  const owl = await make({ label: 'Owl', look: 'owl', spots: ['app:home'], reward: { text: 'ZQXLORE one lamp more' } });
+  const candles = await make({ label: 'ZQXCANDLES', spots: [`page:${pg.id}`], puzzle: { type: 'candles', order: [2, 0, 1] }, reward: { piece: { of: dial.id, shape: 'flame' } } });
+  const mouse = await make({ label: 'Mouse', spots: ['app:broker'], puzzle: { type: 'chase', times: 3 }, reward: { piece: { of: dial.id, shape: 'moon' } } });
+  const box = await make({ label: 'Box', spots: ['app:messages'], puzzle: { type: 'rings' }, opens: 'finder', reward: { piece: { of: dial.id, shape: 'sun' } } });
+  const far = await make({ label: 'Far', look: 'owl', spots: [`page:${hidden.id}`] });
+
+  const here = (at: string, t = T.kit) => ok('GET', A(`/locks/here?at=${encodeURIComponent(at)}`), t);
+  const bag = async (t: string) => (await ok('GET', A('/locks'), t)).satchel.map((x: any) => x.shape);
+  const touch = (id: string, t = T.kit, h = {}) => call('POST', A(`/locks/marks/${id}/touch`), t, {}, h);
+  const place = (piece: string, shape: string, t = T.kit, h = {}) => call('POST', A(`/locks/things/${dial.id}/place`), t, { piece, shape }, h);
+
+  // Nothing found: no list, place or event says what there is, what it gives or what belongs together.
+  const all = [(await call('GET', A('/locks'), T.kit)).text, ...await Promise.all(['app:people', 'app:home', `page:${pg.id}`, 'app:broker', 'app:messages'].map(async (at) => JSON.stringify(await here(at))))].join();
+  assert.ok(!/ZQX(DIAL|DOOR|LORE|CANDLES)|order|times|reward|"piece":"/.test(all), all);
+  assert.deepEqual(Object.keys((await here('app:broker'))[0]).sort(), ['id', 'look']);
+  assert.deepEqual(await here(`page:${hidden.id}`), [], 'not on a page they cannot open');
+  const farSpot = (await ok('GET', A('/locks'), T.gm)).things.find((t: any) => t.id === far.id).spots[0].id;
+  assert.equal((await touch(farSpot)).status, 404);
+
+  // The owl stays, and says it again.
+  const o = (await here('app:home'))[0];
+  assert.ok((await touch(o.id)).text.includes('ZQXLORE'));
+  assert.equal((await here('app:home'))[0].done, true);
+  assert.ok((await touch(o.id)).text.includes('ZQXLORE'));
+
+  // Candles: wrong order, right order.
+  const c = (await here(`page:${pg.id}`))[0];
+  assert.equal(c.thing, candles.id);
+  const light = (order: number[], h = {}) => call('POST', A(`/locks/things/${candles.id}/answer`), T.kit, { answer: order }, h);
+  assert.equal((await light([2, 0, 1], { 'x-alexandria-caller': 'model' })).status, 403);
+  assert.equal((await light([0, 1, 2])).status, 403);
+  assert.equal((await light([2, 0, 1])).body.found.piece, 'flame');
+  assert.deepEqual(await bag(T.jess), ['flame'], 'found for the party: everyone carries it');
+
+  // The mouse is counted on the server; no answer skips it.
+  const m = (await here('app:broker'))[0];
+  assert.equal((await touch(m.id)).body.solved, false);
+  assert.equal((await call('POST', A(`/locks/things/${mouse.id}/answer`), T.kit, { answer: 3 })).status, 403);
+  assert.equal((await touch(m.id)).body.solved, false);
+  assert.equal((await touch(m.id)).body.solved, true);
+  assert.deepEqual(await here('app:broker'), [], 'caught');
+
+  // The box is only for who opens it.
+  const b = (await here('app:messages'))[0];
+  const turned = (await touch(b.id)).body.thing.puzzle.turned;
+  const open = (n: number[]) => call('POST', A(`/locks/things/${box.id}/answer`), T.kit, { answer: n });
+  assert.equal((await open([0, 0, 0])).status, 403);
+  assert.equal((await open(turned.map((n: number) => (4 - n) % 4))).status, 200);
+  assert.deepEqual([(await bag(T.kit)).sort(), (await bag(T.jess)).sort()], [['flame', 'moon', 'sun'], ['flame', 'moon']]);
+
+  // The dial: only pieces you carry, only where they fit, and it opens once.
+  assert.equal((await place(box.id, 'sun', T.jess)).status, 404, 'not her piece');
+  assert.equal((await place(owl.id, 'sun')).status, 404, 'not a piece');
+  assert.equal((await place(mouse.id, 'sun')).status, 403);
+  assert.equal((await place(mouse.id, 'moon', T.kit, { 'x-alexandria-caller': 'model' })).status, 403);
+  assert.deepEqual((await place(mouse.id, 'moon', T.jess)).body.thing.placed, ['moon']);
+  assert.ok(!(await bag(T.kit)).includes('moon'), 'in the dial: nobody carries it any more');
+  assert.equal((await call('POST', A(`/locks/things/${dial.id}/answer`), T.kit, { answer: ['sun', 'moon', 'flame'] })).status, 403);
+  await ok('POST', A(`/locks/things/${dial.id}/place`), T.kit, { piece: candles.id, shape: 'flame' });
+  assert.ok(!(await call('GET', A('/locks'), T.kit)).text.includes('ZQXDOOR'));
+  assert.ok((await place(box.id, 'sun')).text.includes('ZQXDOOR'));
+  await place(box.id, 'sun');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger WHERE world_id = ? AND note = 'Found: ZQXDIAL'").get(W).n, 1);
+  assert.deepEqual([await bag(T.kit), (await here('app:people'))[0].placed], [[], ['sun', 'moon', 'flame']]);
+
+  // Closed again: the pieces are back in the satchel. Without the dial there is nothing to carry.
+  await ok('POST', A(`/locks/things/${dial.id}/reset`), T.gm, {});
+  assert.deepEqual((await bag(T.kit)).sort(), ['flame', 'moon', 'sun']);
+  await ok('PATCH', A(`/locks/things/${owl.id}`), T.gm, { spots: [{ at: 'app:map', top: true }] });
+  assert.equal((await here('app:map'))[0].top, true, 'moved');
+  await ok('DELETE', A(`/locks/things/${dial.id}`), T.gm);
+  assert.deepEqual(await bag(T.kit), []);
+});
+
 test('Locks_Puzzles: a player\'s browser never gets the answer', () => {
   const c = cleanPuzzle({ type: 'cipher', text: 'Meet at the old mill', shift: 5 });
   const p = publicPuzzle(c) as any;
