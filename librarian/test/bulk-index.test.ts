@@ -332,7 +332,8 @@ test('TestBulk_FirstEmbeddingsModelReadsEveryWorldInOneBuild', async () => {
   await seed(h, 25);
   reset();
   await h.ok('PUT', '/api/admin/models', { jobs: { extra: { baseUrl: 'http://bulk-first/v1', model: 'fake-embed' } } });
-  assert.equal(h.deps.jobs.running('index-build', h.world), true, 'setting the model started the build right away');
+  // Listed, running or already done: on a slow machine the small build can end before the answer to the save arrives.
+  assert.ok(h.deps.jobs.list().some((j: any) => j.kind === 'index-build' && j.worldId === h.world), 'setting the model started the build right away');
   const job = await waitBuild(h);
   assert.equal(job.status, 'done', job.error ?? '');
   assert.equal(embeddingCoverage(h.deps, h.world).progress.pending, 0);
