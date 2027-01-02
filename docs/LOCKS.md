@@ -18,6 +18,21 @@ that Alexandria can't be sure which one it was, nobody is shown anything and the
 from then on, also when it is hidden at its source. The player reads the players' version, so parts marked GM only inside it
 stay hidden until you give them too.
 
+### Let Minerva find what to share
+
+On **Locks & finds**, under **For one player**, press **Ask Minerva**. She reads hidden pages and hidden parts that seem to be
+about a player's character: they name them, sit inside their page, or their page speaks of them. What the character already
+knows or owns becomes a card for you, with why, and the exact words that player would read.
+
+- **Share with …** gives it, as if you had done it by hand. Press another name first to give it to someone else.
+- **Keep it hidden** and she won't suggest it again, unless the text changes.
+
+Nothing is shared until you press it, and players never see that there was a suggestion. If the text changed after she read it,
+nothing is shared and you can ask again. She never reads broker or classified pages, or anything hidden deeper inside a part.
+She reads up to 24 things at a time. She can misjudge, so read the words before you share them.
+
+You can also ask in her chat, such as "which hidden pages could I share with the players?" She then asks for your approval there.
+
 ### What the player can do
 
 On their **Secrets** page, under **Only for me**, each player finds what is theirs and can:
@@ -77,4 +92,4 @@ the offer, and what it says only after they pay.
 - A copy a player already saved on their own device, before the lock or while it was open, stays on that device.
 - Guests can open a door with the right word and read it there. It doesn't open for the party, and gives no item or coins.
 - Minerva can make locks and finds when you ask her (`lock_page`, `hide_find`, `give_page_to_player`,
-  `list_hidden_parts`, `give_hidden_part`, `list_locks_and_finds`). No assistant can enter a PIN or an answer for a player.
+  `find_hidden_to_share`, `list_hidden_parts`, `give_hidden_part`, `list_locks_and_finds`). No assistant can enter a PIN or an answer for a player.

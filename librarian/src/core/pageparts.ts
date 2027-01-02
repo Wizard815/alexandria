@@ -132,6 +132,12 @@ export function relinkParts(db: DB, sourceId: string, externalId: string, pageId
   try { run(db, 'UPDATE page_parts SET page_id = ? WHERE source_id = ? AND external_id = ? AND page_id <> ?', pageId, sourceId, externalId, pageId); } catch { /* not installed */ }
 }
 
+/** One part's words, as the player it is given to would read them. */
+export function partText(p: Part, hidden: IsHidden): string {
+  const b = shown(p, '', 'yours', hidden);
+  return b && 'children' in b && Array.isArray(b.children) ? blocksText(b.children).trim() : '';
+}
+
 /** What a player reads of one part: everything in it but deeper secrets, and links to hidden pages lose their names. */
 function shown(p: Part, title: string, variant: string, hidden: IsHidden): Block | null {
   const [first, ...rest] = p.blocks;

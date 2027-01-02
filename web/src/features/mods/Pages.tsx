@@ -173,6 +173,9 @@ function MineSwitch({ r }: { r: HouseRule }) {
   );
 }
 
+/** Rule text with its **bold** words shown bold. */
+const WithBold = ({ text }: { text: string }) => <>{text.split(/\*\*(.+?)\*\*/).map((t, i) => (i % 2 ? <strong key={i}>{t}</strong> : t))}</>;
+
 export function PlayerHouseRules() {
   const { list, rules } = useHouseRules();
   return (
@@ -189,7 +192,7 @@ export function PlayerHouseRules() {
           {r.audience === 'player' && <MineSwitch r={r} />}
           {!r.homebrew && <div className="small">{r.summary}</div>}
           <Changes r={r} />
-          {r.rules.map((x) => <div key={x.term} className="small"><strong>{x.term}.</strong> {x.text}</div>)}
+          {r.rules.map((x) => <div key={x.term} className="small"><strong>{x.term}.</strong> <WithBold text={x.text} /></div>)}
           {r.commands.length > 0 && <div className="tiny muted">In chat: {r.commands.map((c) => <code key={c} style={{ marginRight: 6 }}>{c}</code>)}</div>}
         </section>
       ))}

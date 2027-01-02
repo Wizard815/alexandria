@@ -7,7 +7,7 @@
 //   MOBILE_PORT, MOBILE_SHOTS=<dir> (screenshots), MOBILE_VERBOSE=1 (list every finding), MOBILE_ONLY=<route>
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium, root, startScript, tmpDir, quiet, PLAYER_ROUTES, AUDIT } from './lib.mjs';
+import { chromium, root, startScript, tmpDir, quiet, PLAYER_ROUTES, AUDIT, LOOKS } from './lib.mjs';
 
 const PORT = Number(process.env.MOBILE_PORT || 8841);
 const base = `http://127.0.0.1:${PORT}`;
@@ -87,6 +87,8 @@ for (const profile of PROFILES) {
     for (const [k, v] of [['wider than screen', a.wide], ['target < 40px', a.small], ['input < 16px', a.inputs], ['text < 12px', a.text]]) {
       if (v.length) bad.push(`${k}: ${uniq(v).length}${VERBOSE ? ' [' + uniq(v).slice(0, 8).join(' | ') + ']' : ''}`);
     }
+    const l = await page.evaluate(LOOKS);
+    for (const [k, v] of [['glued to the edge', l.edge], ['unstyled control', l.plain]]) if (v.length) bad.push(`${k}: ${uniq(v).slice(0, 4).join(' | ')}`);
     if (errors.length) bad.push(`console: ${uniq(errors).join(' | ').slice(0, 200)}`);
     for (const b of bad) { problems.push(`${label}: ${b}`); totals[b.split(':')[0].replace(/\(.*/, '').trim()] = (totals[b.split(':')[0].replace(/\(.*/, '').trim()] || 0) + 1; }
     note(`${bad.length ? 'FAIL' : 'ok  '} /${r || '(home)'}${bad.length ? '  ' + bad.join('; ') : ''}`);

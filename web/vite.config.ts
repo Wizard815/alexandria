@@ -18,6 +18,15 @@ const offlineList = (): Plugin => ({
   },
 });
 
+/** Font Awesome names a .ttf beside every .woff2 for browsers from before 2016: 670 KB nobody loads, but every device would save offline. */
+const woff2Only = (): Plugin => ({
+  name: 'alx-woff2-only',
+  enforce: 'pre',
+  transform(code, id) {
+    return /@fortawesome[\\/].+\.css/.test(id) ? { code: code.replace(/,\s*url\([^)]*\.ttf[^)]*\)\s*format\(["']truetype["']\)/g, ''), map: null } : null;
+  },
+});
+
 /**
  * A Base System build (scripts/addons/build.mjs sets ALX_SPLIT_PLAN; docs/ADDONS.md). Without the plan every feature is
  * compiled in, as always. With it:
@@ -57,7 +66,7 @@ const shareInputs = (p: SplitPlan | null): Record<string, string> => (p ? {
 } : {});
 
 export default defineConfig({
-  plugins: [...(plan ? [baseSplit(plan)] : []), react(), offlineList()],
+  plugins: [...(plan ? [baseSplit(plan)] : []), react(), woff2Only(), offlineList()],
   resolve: { alias: { '@alx/client': here('../packages/client/src/AlexandriaClient.ts') } },
   server: {
     port: 5173,

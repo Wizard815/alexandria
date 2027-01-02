@@ -79,6 +79,27 @@ cd librarian && npm install && npm start
 Needs Node 22.13 or newer. Data goes to `librarian/data` unless
 `ALX_DATA_DIR` says otherwise.
 
+## Who builds the apps
+
+Players install what Admin, App builds offers. In the order to try:
+
+1. **GitHub's machines** build Android, Windows, Mac and Linux. On GitHub open
+   Actions, Release, Run workflow, pick `main`, tick **publish**. That makes the
+   release (and its tag) for the version in `VERSION`, without pushing a tag by
+   hand. Then press **Fetch the latest release** in Admin, App builds, or set
+   `ALX_APPS_AUTO_FETCH=1`. A server on a beta version finds beta releases; one
+   on a finished version only finds finished ones. Without your own Android
+   signing key in the repository's secrets, each APK is signed with a throwaway
+   key and phones must remove the old app first.
+2. **Your own Mac**: signed in as an admin, get the Mac updater from This device.
+   When the server has no Mac build of its version it builds one there and
+   sends it in, with no approval needed.
+3. **A player's computer**, if you let it: This device offers it when a build is
+   missing, and the build waits for an admin.
+
+Don't register your Mac as a self-hosted GitHub runner for a public
+repository: a pull request from a stranger could run code on it.
+
 ## Settings (environment variables)
 
 | Variable | What it does |
@@ -90,6 +111,7 @@ Needs Node 22.13 or newer. Data goes to `librarian/data` unless
 | `ALX_PUBLIC_URL` | The address people use, e.g. `https://alexandria.example.com`. Used in AI connection settings. |
 | `ALX_TRUST_PROXY` | Set to `1` behind Caddy or nginx so client IPs and https are read correctly |
 | `ALX_RATE_LIMIT` | Requests per minute per IP for the API and MCP (default 900; 0 turns it off) |
+| `ALX_COMPRESS` | Pages, scripts and replies are sent compressed, which helps most on phones. `off` sends them as they are, for a reverse proxy that compresses by itself |
 | `ALX_VAULTS_DIR` | Folders under this path can be added as Markdown-folder sources |
 | `ALX_MCP_STDIO` | Local MCP servers the librarian may start, as JSON: `{"kanka": {"command": ["uvx", "mcp-kanka"], "env": {"KANKA_TOKEN": "…", "KANKA_CAMPAIGN_ID": "…"}}}`. Only these commands can ever be started. |
 | `ALX_APPS_DIR` | Where this server keeps the app builds it offers signed-in people on This device (default: `<data>/apps`). Drop the release files in as they are named (`Alexandria-<release>-<version>-android.apk`, `...-windows-x64-setup.exe`, `...-macos-universal.dmg`, `...-linux-x86_64.tar.gz`); the apps offer an update when a newer version is here. |

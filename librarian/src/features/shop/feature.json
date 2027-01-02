@@ -1,6 +1,6 @@
 {
   "name": "Shop",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "kind": "addon",
   "addon": "shop",
   "addonName": "Shop and items",

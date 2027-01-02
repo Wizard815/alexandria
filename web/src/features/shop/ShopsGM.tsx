@@ -14,7 +14,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLoad, useWorld } from '../../lib/world.tsx';
-import { coins, parseCoins, when } from '../../lib/format.ts';
+import { coins, parseCoins, price as priceOf, when } from '../../lib/format.ts';
 import { Empty, ErrorBox, Field, Loading, PageHead, Switch, Tabs, useAction, useToast } from '../../ui/index.tsx';
 import { PagePicker } from '../itemcards/PagePicker.tsx';
 import { ENTRY_LABEL, type EntryKind, HERE_LABEL, kindIcon, rarityLabel, STATUS_LABEL, statusChip, type Here, type HereStatus, type Item, type Keeper, type Line, type Memory, type Order, type Shop, type ShopConfig, type ShopTemplate, type Town } from './types.ts';
@@ -167,7 +167,7 @@ function ShopEditor({ id, cfg, onGone }: { id: string; cfg: ShopConfig; onGone: 
   useEffect(() => { if (shop.data) setForm((f) => (f && f.id === shop.data!.id && dirty ? f : shop.data)); }, [shop.data]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!shop.data || !form) return <section className="card"><ErrorBox error={shop.error} />{!shop.error && <Loading />}</section>;
   const s = shop.data;
-  const money = (cp: number | null | undefined) => (cp === null || cp === undefined ? '—' : coins(cp, info.settings.coins));
+  const money = (cp: number | null | undefined) => (cp === null || cp === undefined ? '—' : priceOf(cp, info.settings.coins));
   const upd = (patch: Partial<Shop>) => { setForm({ ...form, ...patch }); setDirty(true); };
   const updK = (patch: Partial<Keeper>) => upd({ keeper: { ...(form.keeper ?? {}), ...patch } });
   const path = `/shop/shops/${encodeURIComponent(s.id)}`;
@@ -346,7 +346,7 @@ function AddStock({ onAdd }: { onAdd: (itemId: string, qty: number | null) => Pr
       {!!hits.length && <ul className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
         {hits.map((it) => (
           <li key={it.id} className="row between">
-            <span className="small">{it.name} <span className="tiny muted">{[rarityLabel(it.rarity), it.type, it.costCp === null ? 'no price' : coins(it.costCp, info.settings.coins)].filter(Boolean).join(' · ')}</span></span>
+            <span className="small">{it.name} <span className="tiny muted">{[rarityLabel(it.rarity), it.type, it.costCp === null ? 'no price' : priceOf(it.costCp, info.settings.coins)].filter(Boolean).join(' · ')}</span></span>
             <button type="button" className="btn small" onClick={() => void onAdd(it.id, qty === '' ? null : Math.max(0, Math.floor(Number(qty) || 0)))}>Add</button>
           </li>
         ))}
@@ -412,7 +412,7 @@ function Generate({ cfg, tpl, onSaved }: { cfg: ShopConfig; tpl: string; onSaved
           <span className="small">Haggle (GM only): {draft.haggle}</span>
           {draft.notes.map((n) => <span key={n} className="small" style={{ color: 'var(--danger-text)' }}>{n}</span>)}
           <div className="shop-scroll"><table className="shop-table"><thead><tr><th>Item</th><th>Price</th><th>Qty</th></tr></thead><tbody>
-            {draft.stock.map((l) => <tr key={l.itemId} className={l.hidden ? 'hid' : ''}><td>{l.name}<div className="tiny muted">{[rarityLabel(l.rarity), l.type, l.hidden ? 'under the counter (hidden)' : ''].filter(Boolean).join(' · ')}</div></td><td>{l.priceCp === null ? '—' : coins(l.priceCp, info.settings.coins)}</td><td>{l.qty ?? '∞'}</td></tr>)}
+            {draft.stock.map((l) => <tr key={l.itemId} className={l.hidden ? 'hid' : ''}><td>{l.name}<div className="tiny muted">{[rarityLabel(l.rarity), l.type, l.hidden ? 'under the counter (hidden)' : ''].filter(Boolean).join(' · ')}</div></td><td>{l.priceCp === null ? '—' : priceOf(l.priceCp, info.settings.coins)}</td><td>{l.qty ?? '∞'}</td></tr>)}
           </tbody></table></div>
           <div className="row" style={{ gap: 8 }}><button type="button" className="btn primary" data-testid="gen-save" disabled={act.busy} onClick={() => void save()}>Save shop</button>{stale && <span className="small muted" data-testid="gen-stale">You changed the choices above. Save keeps this shop as shown; press Generate for a new one.</span>}</div>
         </section>
@@ -440,7 +440,7 @@ function Orders({ list, reload }: { list: Order[] | null; reload: () => Promise<
         <h2>Waiting for you</h2>
         {!pending.length ? <Empty>Nothing waiting. Turn on "GM approves shop purchases" in Settings to check purchases first.</Empty> : pending.map((o) => (
           <div key={o.id} className="row between" style={{ flexWrap: 'wrap', gap: 8 }} data-testid="shop-order">
-            <span className="small"><strong>{o.byName}</strong> {o.kind === 'buy' ? 'buys' : 'sells'} {o.itemName}{o.qty > 1 ? ` ×${o.qty}` : ''} {o.kind === 'buy' ? 'from' : 'to'} {o.shopName} for {coins(o.totalCp, info.settings.coins)}{o.kind === 'buy' ? ` (${o.from === 'party' ? 'party pouch' : 'own coin'}, to ${o.to === 'party' ? 'the party stash' : 'their pack'})` : ''}</span>
+            <span className="small"><strong>{o.byName}</strong> {o.kind === 'buy' ? 'buys' : 'sells'} {o.itemName}{o.qty > 1 ? ` ×${o.qty}` : ''} {o.kind === 'buy' ? 'from' : 'to'} {o.shopName} for {priceOf(o.totalCp, info.settings.coins)}{o.kind === 'buy' ? ` (${o.from === 'party' ? 'party pouch' : 'own coin'}, to ${o.to === 'party' ? 'the party stash' : 'their pack'})` : ''}</span>
             <span className="row" style={{ gap: 6 }}>
               {o.kind === 'sell' && <input type="text" aria-label="Price paid" placeholder={coins(o.totalCp, 'gsc')} value={price[o.id] ?? ''} onChange={(e) => setPrice({ ...price, [o.id]: e.target.value })} style={{ width: 100 }} />}
               <button type="button" className="btn small primary" disabled={act.busy} onClick={() => void decide(o, 'approve')}>Approve</button>
@@ -451,7 +451,7 @@ function Orders({ list, reload }: { list: Order[] | null; reload: () => Promise<
       </section>
       <section className="card stack">
         <h2>Recent</h2>
-        {!done.length ? <Empty>No purchases yet.</Empty> : <ul className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{done.slice(0, 60).map((o) => <li key={o.id} className="small">{when(o.decidedAt ?? o.at)}: {o.byName} {o.kind === 'buy' ? 'bought' : 'sold'} {o.itemName}{o.qty > 1 ? ` ×${o.qty}` : ''} at {o.shopName} for {coins(o.totalCp, info.settings.coins)}{o.from === 'party' ? ' (party pouch)' : ''}{o.status !== 'approved' ? ` · ${o.status}` : ''}</li>)}</ul>}
+        {!done.length ? <Empty>No purchases yet.</Empty> : <ul className="stack tight" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{done.slice(0, 60).map((o) => <li key={o.id} className="small">{when(o.decidedAt ?? o.at)}: {o.byName} {o.kind === 'buy' ? 'bought' : 'sold'} {o.itemName}{o.qty > 1 ? ` ×${o.qty}` : ''} at {o.shopName} for {priceOf(o.totalCp, info.settings.coins)}{o.from === 'party' ? ' (party pouch)' : ''}{o.status !== 'approved' ? ` · ${o.status}` : ''}</li>)}</ul>}
       </section>
     </div>
   );

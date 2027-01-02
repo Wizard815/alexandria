@@ -45,7 +45,7 @@ import { HttpError, now } from '../../core/util.ts';
 import { RELEASE, VERSION } from '../../version.ts';
 
 /** The public downloads page /get-app links to when this server hosts no builds. */
-export const DEFAULT_DOWNLOADS = 'https://github.com/Wizard815/alexandria/releases/latest';
+export const DEFAULT_DOWNLOADS = 'https://github.com/Wizard815/alexandria/releases';
 export const DEFAULT_REPO = 'Wizard815/alexandria';
 const TICKET_MS = 15 * 60_000;
 /** The largest build an admin can upload (ALX_APPS_MAX_MB, default 1536 MB). */
@@ -162,15 +162,25 @@ export interface FetchState { running: boolean; startedAt: string | null; finish
 const state: FetchState = { running: false, startedAt: null, finishedAt: null, release: null, version: null, files: [], error: null };
 export const fetchState = () => ({ ...state });
 
+/** The newest published release with app files. Pre-releases count only for a server that runs one itself. */
+export function newestRelease(list: unknown, pre: boolean): any {
+  const ver = (x: any) => String(x.tag_name ?? '').replace(/^v/, '');
+  return (Array.isArray(list) ? list : [])
+    .filter((x: any) => x && !x.draft && (pre || !x.prerelease) && VERSION_RE.test(ver(x)) && (x.assets ?? []).some((a: any) => NAME.test(String(a?.name ?? '')) && platformOf(String(a.name))))
+    .sort((a: any, b: any) => compareVersions(ver(b), ver(a)))[0] ?? null;
+}
+
 export async function fetchLatest(d: Deps, dir: string): Promise<FetchState> {
   if (state.running) return fetchState();
   Object.assign(state, { running: true, startedAt: now(), finishedAt: null, error: null, files: [] });
   try {
     const repo = String(d.env.ALX_APP_RELEASES_REPO ?? '').trim() || DEFAULT_REPO;
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('ALX_APP_RELEASES_REPO must look like owner/name');
-    const r = await d.fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'alexandria-server' } });
-    if (!r.ok) throw new Error(`GitHub answered ${r.status} for ${repo}'s latest release`);
-    const rel: any = await r.json();
+    // GitHub's own "latest" skips pre-releases, so a beta server would never find the betas.
+    const r = await d.fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'alexandria-server' } });
+    if (!r.ok) throw new Error(`GitHub answered ${r.status} for ${repo}'s releases`);
+    const rel = newestRelease(await r.json(), VERSION.includes('-'));
+    if (!rel) throw new Error(`${repo} has no release with app files yet. Run its Release workflow on GitHub (docs/HOSTING.md, "Who builds the apps")`);
     const version = String(rel.tag_name ?? '').replace(/^v/, '') || null;
     const release = String(rel.name ?? '').replace(/^Alexandria\s+/i, '') || null;
     fs.mkdirSync(dir, { recursive: true });
@@ -192,11 +202,11 @@ export async function fetchLatest(d: Deps, dir: string): Promise<FetchState> {
       got.push(name);
     }
     if (!got.length) throw new Error(`The latest release of ${repo} (${rel.tag_name ?? '?'}) has no app files`);
-    // Older builds of a platform this release brings are replaced.
+    // Older builds of a platform this release brings are replaced; a newer one (uploaded, or built on someone's computer) stays.
     const fresh = new Set(got.map((n) => platformOf(n)!.platform));
     for (const e of fs.readdirSync(dir)) {
       const k = platformOf(e);
-      if (k && fresh.has(k.platform) && !got.includes(e) && NAME.test(e)) { fs.rmSync(path.join(dir, e), { force: true }); delete meta[e]; }
+      if (k && fresh.has(k.platform) && !got.includes(e) && NAME.test(e) && compareVersions(meta[e]?.version ?? versionIn(e), version) <= 0) { fs.rmSync(path.join(dir, e), { force: true }); delete meta[e]; }
     }
     writeMeta(dir, meta);
     Object.assign(state, { release, version, files: got });

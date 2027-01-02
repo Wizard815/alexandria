@@ -8,7 +8,7 @@ import { Empty, ErrorBox, Field, Loading, Modal, PageHead, Tabs, useAction } fro
 import { Chip } from '../../ui/blocks.tsx';
 import { MoreMenu } from '../../ui/MoreMenu.tsx';
 import { RUNES, RunePlate } from './puzzles.tsx';
-import type { FullPuzzle, GmView, PageParts, PuzzleType, Thing } from './types.ts';
+import type { FullPuzzle, GmView, PageParts, PuzzleType, Suggestion, Suggestions, Thing } from './types.ts';
 
 interface PageRef { id: string; title: string; visibility?: string; kind?: string }
 const PUZZLES: Record<PuzzleType, [string, string]> = {
@@ -282,6 +282,59 @@ function PartsModal({ page, onClose }: { page?: PageRef; onClose: () => void }) 
   );
 }
 
+/** One thing Minerva suggests to share: the words that player would read, who gets it, and yes or no. */
+function SuggestionCard({ s }: { s: Suggestion }) {
+  const { w, info } = useWorld();
+  const nav = useNavigate();
+  const players = usePlayers().filter((p) => s.may.includes(p.id));
+  const act = useAction();
+  const [to, setTo] = useState(s.players);
+  const [whole, setWhole] = useState(false);
+  const pick = (id: string) => setTo((now) => (!s.part ? [id] : now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
+  const names = players.filter((p) => to.includes(p.id)).map((p) => p.character_name || p.display_name).join(' and ');
+  return (
+    <div className="card stack tight" data-testid="suggestion">
+      <div><button type="button" className="lk-open" onClick={() => nav(`/w/${info.slug}/gm/library?page=${encodeURIComponent(s.pageId)}`)}><i className={`fa-solid ${s.part ? 'fa-eye-low-vision' : 'fa-file-lines'}`} aria-hidden="true" /> <b>{s.title}</b></button> <span className="small muted">{s.part ? 'a hidden part' : 'the whole page'}</span></div>
+      {s.why && <p className="muted" style={{ margin: 0 }}>{s.why}</p>}
+      <div className={`lk-part lk-quote${whole ? ' whole' : ''}`}>{s.text}{s.more && '…'}</div>
+      {(s.text.length > 220 || s.text.split('\n').length > 4) && <div><button type="button" className="btn small ghost" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? 'Show less' : 'Read all of it'}</button></div>}
+      <div className="row wrap" role="group" aria-label="Who gets it">{players.map((m) => <button key={m.id} type="button" className={`btn small${to.includes(m.id) ? ' on' : ''}`} aria-pressed={to.includes(m.id)} disabled={act.busy} onClick={() => pick(m.id)}>{to.includes(m.id) && <i className="fa-solid fa-check" aria-hidden="true" />} {m.character_name || m.display_name}</button>)}</div>
+      <ErrorBox error={act.error} />
+      <div className="row wrap">
+        <button type="button" className="btn primary" disabled={act.busy || !names} onClick={() => void act.run(() => w.call('POST', `/locks/suggest/${s.id}/approve`, { players: to }))}>{names ? `Share with ${names}` : 'Choose a player'}</button>
+        <button type="button" className="btn" disabled={act.busy} aria-label={`Keep ${s.title} hidden`} onClick={() => void act.run(() => w.call('POST', `/locks/suggest/${s.id}/deny`))}>Keep it hidden</button>
+      </div>
+    </div>
+  );
+}
+
+/** Minerva looks through what is hidden and suggests what one player could read. Only the GM sees any of this. */
+function SuggestBox() {
+  const { w } = useWorld();
+  const list = useLoad<Suggestions>(() => w.call('GET', '/locks/suggest'), [w], ['locks']);
+  const act = useAction();
+  const [said, setSaid] = useState('');
+  const d = list.data;
+  if (!d) return <ErrorBox error={list.error} />;
+  const ask = () => void act.run(async () => {
+    setSaid('');
+    const a = await w.call<{ busy: boolean; reading: number; left: number }>('POST', '/locks/suggest/look');
+    setSaid(!a.busy ? 'Nothing new to read. Minerva has looked at every hidden page and part that seems to be about a player’s character.' : a.left ? `Reading ${a.reading} of ${a.reading + a.left}. Ask again afterwards for the rest.` : '');
+  });
+  return (
+    <section className="stack" aria-label="What could be shared" data-testid="suggest">
+      <div className="card lk-row">
+        <div><b><i className="fa-solid fa-wand-magic-sparkles" aria-hidden="true" /> What could be shared?</b><br /><span className="small muted">{d.ready ? 'Minerva reads hidden pages and parts that seem to be about a player’s character, and suggests who could have them. Nothing is shared until you say so.' : 'Minerva needs a chat model first (Admin → Models).'}</span></div>
+        <button type="button" className="btn" disabled={act.busy || d.busy || !d.ready} onClick={ask}>{d.busy ? 'Reading…' : d.cards.length ? 'Look for more' : 'Ask Minerva'}</button>
+      </div>
+      <ErrorBox error={act.error} />
+      {d.problem && !d.busy && <div className="notice small" role="status">{d.problem}</div>}
+      {said && !d.problem && <div className="notice small" role="status">{said}</div>}
+      {d.cards.map((s) => <SuggestionCard key={`${s.id}${s.players.join()}`} s={s} />)}
+    </section>
+  );
+}
+
 const sure = (title: string) => window.confirm(`Take back “${title}”? It goes back to who could read it before it was given.`);
 
 export function LocksPage() {
@@ -314,6 +367,7 @@ export function LocksPage() {
       <div className="stack" style={{ marginTop: 12 }}>
         {tab !== 'owned' && (rows.length ? rows.map((t) => <ThingRow key={t.id} t={t} onEdit={() => setMaking({ kind: t.kind, thing: t })} onSell={() => setSelling(t)} onOpen={() => setOpening(t)} />)
           : <Empty>{tab === 'door' ? 'No locked pages yet. Players see that a locked page is there, and the right code word opens it.' : 'Nothing hidden yet. Put a small mark on a library page or a page of the app, and choose what players get for finding it.'}</Empty>)}
+        {tab === 'owned' && <SuggestBox />}
         {tab === 'owned' && (owners.length ? owners.map((id) => {
           const mine = d.owned.filter((o) => o.ownerId === id);
           const parts = d.given.filter((g) => g.accountId === id);

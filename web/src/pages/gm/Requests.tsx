@@ -16,7 +16,7 @@ export default function GMRequests({ embedded = false }: { embedded?: boolean } 
   const cur = (all.data ?? []).find((r) => r.id === sel) ?? rows[0];
 
   return (
-    <div className={embedded ? undefined : 'page wide'}>
+    <div className={embedded ? 'stack loose' : 'page wide'}>
       {!embedded && <PageHead title="Requests" lead="What players asked for, or asked about." />}
       <ErrorBox error={all.error} />
       <div className="cols">

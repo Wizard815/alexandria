@@ -265,6 +265,7 @@ const ARGS: Record<string, Maker> = {
   delve_turn: async () => ({ delveId: (await gm('POST', '/delve/d', { name: `Coverage crypt ${Math.random().toString(36).slice(2, 8)}` })).id, action: 'explore' }),
   lock_page: async () => { const p = `Coverage/Locked ${Math.random().toString(36).slice(2, 8)}.md`; await gm('PUT', '/library/pages', { path: p, body: 'behind a door', visibility: 'gm' }); return { pageId: p, answers: ['open sesame'] }; },
   hide_find: () => ({ label: 'A loose stone', places: ['app:inventory'], text: 'dust' }),
+  find_hidden_to_share: () => ({}),
   give_page_to_player: async () => { const p = `Coverage/Own ${Math.random().toString(36).slice(2, 8)}.md`; await gm('PUT', '/library/pages', { path: p, body: 'mine', visibility: 'gm' }); return { pageId: p }; },
   give_hidden_part: async () => { const p = `Coverage/Part ${Math.random().toString(36).slice(2, 8)}.md`; await gm('PUT', '/library/pages', { path: p, body: 'open\n\n> [!secret] Mine\n> hush', visibility: 'party' }); const l = await gm('GET', `/locks/parts/${encodeURIComponent(p)}`); return { pageId: p, key: (l.parts ?? l.body?.parts)[0].key, players: [] }; },
   set_person_standing: async () => ({ personId: await person(), by: 1, note: 'helped at the docks' }),

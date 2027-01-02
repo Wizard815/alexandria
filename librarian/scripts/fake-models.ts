@@ -133,6 +133,15 @@ function chatReply(body: any): { content: string | null; tool_calls?: any[]; fin
         .map((fact) => ({ subject: links.find((n) => fact.includes(n)) ?? title, kind: kindOf(fact), fact }));
       return { content: JSON.stringify({ facts }), finish: 'stop' };
     }
+    // What could be shared (features/locks): every note that names a player and is not a warning to the Game Master.
+    if (!m && /hidden notes to give to a player/.test(sys)) {
+      const who = [...userText.matchAll(/^(P\d+): (.+)$/gm)];
+      const items = [...userText.matchAll(/^Item (\d+): (.*)\n"""\n([\s\S]*?)\n"""/gm)].map(([, n, head, words]) => {
+        const players = who.filter(([, , name]) => `${head} ${words}`.includes(name)).map(([, id]) => id);
+        return { n: Number(n), share: players.length > 0 && !/must not|later/i.test(words), players, why: 'It is their own memory, and nothing in it is still to come.' };
+      });
+      return { content: JSON.stringify({ items }), finish: 'stop' };
+    }
     // Sculpting: fill every blank field the request lists, so the whole flow works without a real model.
     if (!m && /fill blank fields of the template/.test(sys)) {
       try {
