@@ -9,6 +9,8 @@
 //   - when the session ends (recording stopped, or the table chat's session ended)
 //   - once a day at `modelsDaily` (world setting, "HH:MM" server time, default 04:00; "off" for never)
 //   - when the GM presses "Update now" (POST /search/catch-up) or "Refresh world"
+// The daily batch alone reads the story bible with the small "night" model job when few pages changed: at most
+// `modelsBigAt` pages (world setting, default 40). More than that, or no night model set: the story bible's model.
 // A batch is one bulk build (bulkbuild.ts) of only what waits, and stops when that is done. With nothing waiting it
 // makes no call at all. The story bible joins the batch unless its bibleRuns is off; embeddings unless embedRuns is off.
 import type { Deps } from '../../app.ts';
@@ -25,6 +27,8 @@ import { bulkRunning, factsWithoutVectors, startBulkBuild } from './bulkbuild.ts
 export const EMBED_RUNS = ['session', 'always', 'off'] as const;
 export type EmbedRuns = (typeof EMBED_RUNS)[number];
 export const DAILY_DEFAULT = '04:00';
+/** Most changed pages the daily batch still gives the small model. */
+export const BIG_AT_DEFAULT = 40;
 
 export const SCHEDULE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS model_batches (
@@ -64,6 +68,19 @@ export function dailyAt(db: DB, worldId: string): string | null {
   return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? `${m[1].padStart(2, '0')}:${m[2]}` : DAILY_DEFAULT;
 }
 
+/** The world's `modelsBigAt`: above this many changed pages the daily batch uses the story bible's own model. */
+export function bigAt(db: DB, worldId: string): number {
+  const s = settingsOf(db, worldId);
+  const n = Number(s ? featureSetting<number>(s as any, 'modelsBigAt') ?? BIG_AT_DEFAULT : BIG_AT_DEFAULT);
+  return Number.isInteger(n) && n >= 0 ? n : BIG_AT_DEFAULT;
+}
+
+/** Pages (not copies) the story bible has still to read. */
+function changedPages(d: Deps, worldId: string): number {
+  const p = bibleCoverage(d, worldId).pages;
+  return Math.max(0, p.eligible - p.indexed);
+}
+
 const localDay = (t: Date) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 const localHm = (t: Date) => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
 
@@ -83,7 +100,7 @@ export function waiting(d: Deps, worldId: string): Waiting {
     try { out.embeddings = embeddingCoverage(d, worldId).progress.pending ?? 0; } catch { /* no search tables */ }
     try { out.factVectors = factsWithoutVectors(d, worldId); } catch { /* no bible tables */ }
   }
-  if (hasJob(d, 'bible') && bibleRuns(d.db, worldId) !== 'off') {
+  if ((hasJob(d, 'bible') || hasJob(d, 'night')) && bibleRuns(d.db, worldId) !== 'off') {
     try { out.bible = Object.values(bibleCoverage(d, worldId).scopes).reduce((n, s) => n + s.pending, 0); } catch { /* no bible tables */ }
   }
   return out;
@@ -98,8 +115,12 @@ export function catchUp(d: Deps, worldId: string, reason: 'session ended' | 'dai
     ON CONFLICT (world_id) DO UPDATE SET last_at = excluded.last_at, last_reason = excluded.last_reason, last_what = excluded.last_what`, worldId, now(), reason, what);
   if (bulkRunning(d, worldId)) return { started: false, reason, waiting: w, note: 'A batch is already running' };
   if (!w.embeddings && !w.bible && !w.factVectors) { note('nothing waited'); return { started: false, reason, waiting: w, note: 'Nothing is waiting' }; }
-  const started = startBulkBuild(d, worldId, { embeddings: w.embeddings > 0, bible: w.bible > 0, bibleVectors: w.factVectors > 0 });
-  if (started) note([w.embeddings && `${w.embeddings} page copies to embed`, w.bible && `${w.bible} for the story bible`, w.factVectors && `${w.factVectors} fact vectors`].filter(Boolean).join(', '));
+  // A quiet night: the small model reads the few pages that changed, and the big one stays unloaded.
+  const small = reason === 'daily' && w.bible > 0 && hasJob(d, 'night') && changedPages(d, worldId) <= bigAt(d.db, worldId);
+  const bibleJob = small ? 'night' : 'bible';
+  const bible = w.bible > 0 && hasJob(d, bibleJob);
+  const started = startBulkBuild(d, worldId, { embeddings: w.embeddings > 0, bible, bibleVectors: w.factVectors > 0, bibleJob });
+  if (started) note([w.embeddings && `${w.embeddings} page copies to embed`, bible && `${w.bible} for the story bible${small ? ' (small model)' : ''}`, w.factVectors && `${w.factVectors} fact vectors`].filter(Boolean).join(', '));
   return { started, reason, waiting: w };
 }
 

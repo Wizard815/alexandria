@@ -21,12 +21,12 @@ import { jobConfig } from '../../core/ai.ts';
 import { all, run } from '../../core/db.ts';
 import { bibleCoverage } from '../bible/assemble.ts';
 import { bulkAt, bulkRunning, startBulkBuild, startBulkIfBacklog } from './bulkbuild.ts';
-import { EMBED_RUNS, SCHEDULE_SCHEMA, catchUp, mayEmbed, scheduleStatus, startSchedule } from './schedule.ts';
+import { BIG_AT_DEFAULT, EMBED_RUNS, SCHEDULE_SCHEMA, catchUp, mayEmbed, scheduleStatus, startSchedule } from './schedule.ts';
 
 const feature: Feature = {
   id: 'search',
   schema: SCHEMA + SCHEDULE_SCHEMA,
-  settings: { embedRuns: { type: 'enum', default: 'session', values: EMBED_RUNS }, modelsDaily: { type: 'json', default: '04:00', validate: (v) => { if (typeof v !== 'string' || !/^(off|([01]?\d|2[0-3]):[0-5]\d)$/i.test(v.trim())) throw new Error('modelsDaily must be "HH:MM" (24-hour, server time) or "off"'); } } },
+  settings: { embedRuns: { type: 'enum', default: 'session', values: EMBED_RUNS }, modelsDaily: { type: 'json', default: '04:00', validate: (v) => { if (typeof v !== 'string' || !/^(off|([01]?\d|2[0-3]):[0-5]\d)$/i.test(v.trim())) throw new Error('modelsDaily must be "HH:MM" (24-hour, server time) or "off"'); } }, modelsBigAt: { type: 'json', default: BIG_AT_DEFAULT, validate: (v) => { if (!Number.isInteger(v) || (v as number) < 0) throw new Error('modelsBigAt must be a whole number of pages, 0 or more'); } } },
   migrate: migrateSearch,
   worldMount: 'search',
   worldRoutes: (d: Deps) => {

@@ -18,13 +18,14 @@
 import type { Deps } from '../../app.ts';
 import { hasJob, withPriority } from '../../core/ai.ts';
 import { bibleCoverage } from '../bible/assemble.ts';
-import { bibleRunning, forgetFailures, revectorFacts, syncBible } from '../bible/extract.ts';
+import { type BibleJob, bibleRunning, forgetFailures, revectorFacts, syncBible } from '../bible/extract.ts';
 import { embeddingBacklog, embeddingCoverage, syncEmbeddings } from './embeddings.ts';
 import { VEC_SCOPES } from './scopes.ts';
 
 export const BULK_KIND = 'index-build';
 /** bibleVectors: give the story bible facts that have no vector one (after a new embeddings model, or facts read before any was set); the facts are kept. */
-export interface BulkWhat { embeddings?: boolean; bible?: boolean; bibleVectors?: boolean }
+/** bibleJob: which model job reads the story bible pages (unset: the story bible's own). */
+export interface BulkWhat { embeddings?: boolean; bible?: boolean; bibleVectors?: boolean; bibleJob?: BibleJob }
 export interface BulkResult { bibleVectors?: number; embeddings?: { pages: number; chunks: number; error?: string }; bible?: { pages: number; facts: number; skipped?: string } }
 
 const waitingBible = (d: Deps, worldId: string) => { const c = bibleCoverage(d, worldId); return VEC_SCOPES.reduce((n, s) => n + c.scopes[s].pending, 0); };
@@ -71,17 +72,18 @@ export function startBulkIfBacklog(d: Deps, worldId: string): boolean {
  */
 export function startBulkBuild(d: Deps, worldId: string, what: BulkWhat = { embeddings: true, bible: true }): boolean {
   const emb = !!what.embeddings && hasJob(d, 'extra');
-  const bib = !!what.bible && hasJob(d, 'bible');
+  const bibleJob = what.bibleJob ?? 'bible';
+  const bib = !!what.bible && hasJob(d, bibleJob);
   const vec = !!what.bibleVectors && hasJob(d, 'extra');
   if ((!emb && !bib && !vec) || bulkRunning(d, worldId)) return false;
-  void runBulkBuild(d, worldId, { embeddings: emb, bible: bib, bibleVectors: vec }).then((r) => noteOutcome(worldId, !!r.embeddings?.error || (vec && factsWithoutVectors(d, worldId) >= bulkAt(d))), () => noteOutcome(worldId, true));
+  void runBulkBuild(d, worldId, { embeddings: emb, bible: bib, bibleVectors: vec, ...(bibleJob === 'night' ? { bibleJob } : {}) }).then((r) => noteOutcome(worldId, !!r.embeddings?.error || (vec && factsWithoutVectors(d, worldId) >= bulkAt(d))), () => noteOutcome(worldId, true));
   return true;
 }
 
 /** The bulk build itself, as a tracked job. Resolves when it is done or stopped. */
 export function runBulkBuild(d: Deps, worldId: string, what: BulkWhat): Promise<BulkResult> {
   const title = what.embeddings && what.bible ? 'Indexing the world (embeddings and story bible)' : what.embeddings ? 'Indexing the world (embeddings)' : what.bible ? 'Reading the world into the story bible' : 'Indexing the world (story bible vectors)';
-  return d.jobs.track({ kind: BULK_KIND, title, worldId, resume: { worldId, embeddings: !!what.embeddings, bible: !!what.bible, bibleVectors: !!what.bibleVectors } }, (job) => withPriority(0, async () => {
+  return d.jobs.track({ kind: BULK_KIND, title, worldId, resume: { worldId, embeddings: !!what.embeddings, bible: !!what.bible, bibleVectors: !!what.bibleVectors, ...(what.bibleJob ? { bibleJob: what.bibleJob } : {}) } }, (job) => withPriority(0, async () => {
     const out: BulkResult = {};
     if (what.bibleVectors && hasJob(d, 'extra')) {
       out.bibleVectors = await revectorFacts(d, worldId, job.signal, (n, total) => job.progress(n, total, `Story bible: new vectors for ${n} of ${total} facts (the facts are kept)`));
@@ -102,7 +104,8 @@ export function runBulkBuild(d: Deps, worldId: string, what: BulkWhat): Promise<
         if (!r.remaining || r.pages === 0) break;
       }
     }
-    if (what.bible && hasJob(d, 'bible') && !job.signal.aborted) {
+    const bibleJob = what.bibleJob ?? 'bible';
+    if (what.bible && hasJob(d, bibleJob) && !job.signal.aborted) {
       const b = (out.bible = { pages: 0, facts: 0 } as NonNullable<BulkResult['bible']>);
       // A page that failed earlier gets its chances again in a build someone asked for.
       forgetFailures();
@@ -114,7 +117,7 @@ export function runBulkBuild(d: Deps, worldId: string, what: BulkWhat): Promise<
         for (let i = 0; i < 120 && bibleRunning(d, worldId) && !job.signal.aborted; i++) await new Promise((r) => setTimeout(r, 500));
         const p0 = b.pages;
         const f0 = b.facts;
-        const r = await syncBible(d, { maxPages: 1_000_000, worldId, signal: job.signal, onPage: (x) => { b.pages = p0 + x.pages; b.facts = f0 + x.facts; say(); } });
+        const r = await syncBible(d, { maxPages: 1_000_000, worldId, job: bibleJob, signal: job.signal, onPage: (x) => { b.pages = p0 + x.pages; b.facts = f0 + x.facts; say(); } });
         b.pages = p0 + r.pages;
         b.facts = f0 + r.facts;
         if (r.skipped) { b.skipped = r.skipped; if (r.skipped !== 'already running') break; continue; }

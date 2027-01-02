@@ -65,6 +65,7 @@ const USES: Record<Job, string> = {
   gm: 'Minerva, the GM’s assistant. Not set: the Chat model',
   player: 'What players ask: The Broker and their Squire chat. Not set: the Chat model',
   bible: 'Reading pages for the story bible. Not set: the Chat model',
+  night: 'The daily story bible batch when few pages changed (world setting modelsBigAt, 40 pages by default): a small model, so the big one is not loaded for a small edit. Not set: the Story bible model reads every batch',
   helper: 'Squire, the players’ quick helper: a small model (4B or less) for rules, turn options and sheet summaries. Not set: The Broker (players) model',
   vision: 'Oracle, map vision: a model that can see pictures reads a map (where the rooms are) so the assistant uncovers fog in the right place. Not set: Minerva’s model (the GM assistant), if it can see pictures',
   alt: 'ALT: a second model the GM sends one request to with the ALT button in Minerva’s chats and the quick chat (often a fast frontier model). It gets the message, the chat so far and Minerva’s context for it (GM notes included) and has no tools. Not set: no ALT button',

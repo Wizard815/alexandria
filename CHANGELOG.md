@@ -6,6 +6,8 @@ semver; a version with a `-` is a pre-release.
 ## Unreleased
 
 ### Added
+- A small model for quiet nights: the daily story bible batch uses it when at most 40 pages changed (world setting
+  `modelsBigAt`), and loads the big story bible model only for more ([docs/MODELS.md](docs/MODELS.md))
 - Minerva suggests which hidden pages and parts could go to which player, and the Game Master approves or keeps each one
   hidden ([docs/LOCKS.md](docs/LOCKS.md#let-minerva-find-what-to-share))
 - Player-only info, in the Base System ([docs/LOCKS.md](docs/LOCKS.md)): give a hidden part of a page (a LegendKeeper secret,
