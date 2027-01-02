@@ -801,6 +801,8 @@ const PLAYER_ROUTES = [
   'POST /tables/roll', 'POST /tables/t/:id/roll', 'POST /tables/d/:id/draw', 'POST /tables/d/:id/discard',
   // Safety tools: a player sets their own lines and veils, pauses the table, and answers a check-in (their own answer only).
   'PUT /safety/mine', 'POST /safety/pause', 'POST /safety/checkin/answer',
+  // Each person's own look, and asking the GM for more time (the GM's allow is PUT /accessibility/time/:player).
+  'PUT /accessibility/mine', 'POST /accessibility/time',
   // Quests: a player votes on and adds notes to a quest they can see. Scene challenges: a player makes a check for their own character.
   'POST /quests/q/:id/vote', 'POST /quests/q/:id/note', 'POST /challenges/c/:id/check',
   // Rumours: a player gathers rumours where the party is. Delve: the party lights and tends its own light sources.

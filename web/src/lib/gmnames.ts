@@ -84,6 +84,7 @@ export const GM_NAMES: Record<string, GMName> = {
   sharing: { group: 'setup', label: 'Sharing & keys', icon: 'fa-share-nodes', desc: 'Share pages with players, invite people, and give out API and AI keys.' },
   models: { group: 'setup', label: 'Models', icon: 'fa-microchip', desc: 'The model behind each AI role and its backup; switch one on the fly when it goes down.' },
   screens: { group: 'setup', label: 'Screens', icon: 'fa-display', desc: 'Open the side, TV and table screens on your monitors.' },
+  accessibility: { group: 'setup', label: 'Accessibility', icon: 'fa-universal-access', desc: 'Fonts, contrast, colours, reading aloud and one-hand use for you, and more time on timed prompts for players.' },
   app: { group: 'setup', label: 'This device', icon: 'fa-mobile-screen-button', desc: 'Install the app, link the Android widget, change server.' },
   audio: { group: 'setup', label: 'Microphones', icon: 'fa-microphone', desc: 'Choose the mics the table transcript listens to.' },
   lights: { group: 'setup', label: 'Lights', icon: 'fa-lightbulb', desc: 'Lights on your network that follow the game.' },
@@ -104,7 +105,7 @@ export const GM_NAMES: Record<string, GMName> = {
 export const GM_MORE = new Set<string>([
   'clock', 'active', 'stage', 'screen-players',
   'knowledge', 'money',
-  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'tablelink', 'board', 'atlas', 'pbp', 'audit-log',
+  'lights', 'phone', 'foundry', 'roll20', 'owlbear', 'discord', 'tablelink', 'board', 'atlas', 'pbp', 'audit-log', 'accessibility',
   // The table and story addons: one tap away under More (star one to keep it on the strip).
   'tables', 'quests', 'challenges', 'delve', 'safety', 'weather', 'rumours', 'factions', 'secrets',
 ]);

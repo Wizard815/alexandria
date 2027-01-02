@@ -42,7 +42,7 @@ jobs:
           - name: phones and buttons
             tests: "e2e/gmphone.mjs e2e/fold.mjs e2e/gmmobile.mjs e2e/mobile.mjs e2e/zoom.mjs e2e/sculpt.mjs e2e/buttons.mjs"
           - name: features
-            tests: "e2e/leaks.mjs e2e/thoughts.mjs e2e/apps.mjs e2e/sheet.mjs e2e/ddb.mjs e2e/rests.mjs e2e/worldcal.mjs e2e/rolls.mjs e2e/dice.mjs e2e/notebook.mjs e2e/foundry.mjs e2e/roll20.mjs e2e/trades.mjs e2e/owlbear.mjs e2e/banned.mjs e2e/travel.mjs e2e/spellgain.mjs e2e/locks.mjs e2e/addons-split.mjs"
+            tests: "e2e/leaks.mjs e2e/thoughts.mjs e2e/apps.mjs e2e/sheet.mjs e2e/ddb.mjs e2e/rests.mjs e2e/worldcal.mjs e2e/rolls.mjs e2e/dice.mjs e2e/notebook.mjs e2e/foundry.mjs e2e/roll20.mjs e2e/trades.mjs e2e/owlbear.mjs e2e/banned.mjs e2e/travel.mjs e2e/spellgain.mjs e2e/locks.mjs e2e/accessibility.mjs e2e/addons-split.mjs"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

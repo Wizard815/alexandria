@@ -78,7 +78,8 @@ for (const profile of PROFILES) {
   for (const r of ROUTES) {
     errors.length = 0;
     await page.goto(`${base}/w/saltreach/${r}`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-testid=tabbar]');
+    // The focus view hides the tab bar on purpose: it is there, but not seen.
+    await page.waitForSelector('[data-testid=tabbar]', { state: r === 'focus' ? 'attached' : 'visible' });
     await sleep(900);
     const a = await page.evaluate(AUDIT);
     const label = `${profile.name} /${r}`;

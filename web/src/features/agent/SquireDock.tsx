@@ -44,7 +44,7 @@ function SquireTab({ status, reload }: { status: QuickStatus; reload: () => void
   useEffect(() => { if (open) reload(); }, [open, reload]);
   // Their turn in a fight: the Squire's options arrive (only this player gets the event), so the panel opens on them.
   const { on } = useWorld();
-  useEffect(() => on(['squire-turn'], () => setOpen(true)), [on, setOpen]);
+  useEffect(() => on(['squire-turn'], () => { if (!document.documentElement.dataset.quiet) setOpen(true); }), [on, setOpen]);
   // A link in an answer (a spell's Compendium entry, the codex) goes to another page: the panel closes behind it.
   useEffect(() => { setOpen(false); }, [loc.pathname, loc.search, setOpen]);
   useEffect(() => {

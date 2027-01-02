@@ -103,7 +103,10 @@ License 1.1: Alegreya (Copyright 2011 The Alegreya Project Authors), Alegreya
 Sans (Copyright 2013 The Alegreya Sans Project Authors), Cinzel (Copyright 2020
 The Cinzel Project Authors), and IBM Plex Mono, Sans and Sans Condensed
 (Copyright 2017 IBM Corp., Reserved Font Name "Plex"). Each package carries its
-full license text.
+full license text. The accessibility addon adds Atkinson Hyperlegible (Copyright
+2020 Braille Institute of America, Inc.) and OpenDyslexic (Copyright 2019 Abbie
+Gonzalez, Reserved Font Name "OpenDyslexic"), same license; its page shows both
+texts, and they sit next to the font files.
 
 Squire's terse answer style is adapted from the rules of the caveman skill
 ([github.com/JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman),

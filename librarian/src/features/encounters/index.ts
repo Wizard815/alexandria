@@ -18,6 +18,7 @@ import type { Deps } from '../../app.ts';
 import { type DB, all, one, run, tx } from '../../core/db.ts';
 import { requireGM, requirePlayerOrGM } from '../../core/auth.ts';
 import { gmAnd } from '../../core/events.ts';
+import { timeFactor } from '../../core/extratime.ts';
 import { featureSetting } from '../../core/policy.ts';
 import { balance, money, spendable } from '../../core/coin.ts';
 import { HttpError, id as newId, int, now, parseJson, str } from '../../core/util.ts';
@@ -170,11 +171,13 @@ function routes(d: Deps) {
       game: e.status === 'open' && n.game ? { kind: n.game.kind, label: GAME_LABEL[n.game.kind], stakeCp: n.game.stakeCp, winCp: n.game.winCp, skill: n.game.skill } : null,
       shop,
       // A timed step: endsAt is null until the player has seen it (the clock starts then).
-      timer: e.status === 'open' && n.timer ? { secs: n.timer.secs, endsAt: e.step_seen_at ? new Date(Date.parse(e.step_seen_at) + n.timer.secs * 1000).toISOString() : null } : null,
+      timer: e.status === 'open' && n.timer ? { secs: secsOf(e, n.timer), endsAt: e.step_seen_at ? new Date(Date.parse(e.step_seen_at) + secsOf(e, n.timer) * 1000).toISOString() : null } : null,
     };
     if (!gm) return base;
     return { ...base, accountId: e.account_id, player: nm[e.account_id] ?? 'A player', templateId: e.template_id, templateName: e.template_name, nodeId: n.id, dc: n.game?.dc ?? null, dcMax: n.game?.dcMax ?? null, paidCp: e.paid_cp, script: sc };
   }
+  /** A timed step's seconds for this player (longer when the GM allowed them more time, core/extratime.ts). */
+  const secsOf = (e: Row, t: { secs: number }) => Math.round(t.secs * timeFactor(db, e.world_id, e.account_id));
   /** The player is looking at their encounter: a timed step's clock starts now, if it has not already. */
   const seen = (e: Row): Row => {
     if (e.status !== 'open' || e.step_seen_at) return e;
@@ -430,7 +433,7 @@ function routes(d: Deps) {
     let timedOut = false;
     if (n.timer) {
       const started = Date.parse(e.step_seen_at ?? now());
-      const left = started + n.timer.secs * 1000 - Date.now();
+      const left = started + secsOf(e, n.timer) * 1000 - Date.now();
       if (b.timeout === true) { if (left > 2000) throw new HttpError(409, 'There is still time to answer'); timedOut = true; }
       else if (left < -3000) timedOut = true;
     } else if (b.timeout === true) throw new HttpError(400, 'This step has no timer');
