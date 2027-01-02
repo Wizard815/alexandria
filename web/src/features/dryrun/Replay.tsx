@@ -17,14 +17,17 @@ function Ground({ field }: { field: Battle['field'] }) {
   </>;
 }
 
-function Token({ u, s, picked }: { u: Unit; s: Spot; picked?: boolean }) {
+function Token({ u, s, field, picked }: { u: Unit; s: Spot; field: Battle['field']; picked?: boolean }) {
   const size = (u.size ?? 1) * S, c = size / 2, r = c - 2, f = Math.max(0, Math.min(0.9999, s.hp / u.hp)), a = 2 * Math.PI * f - Math.PI / 2;
+  // The name stays inside the map: nudged in at the sides, and above the token on the last row.
+  const name = u.name.length > 16 ? `${u.name.slice(0, 15)}…` : u.name, half = name.length * 2.4 + 2;
+  const nx = Math.max(half - s.x * S, Math.min((field.cols - s.x) * S - half, c)), ny = s.y * S + size + 10 > field.rows * S ? -3 : size + 8;
   return (
     <g className="tok" style={{ transform: `translate(${s.x * S}px, ${s.y * S}px)`, opacity: s.hp <= 0 ? 0.35 : 1 }}>
       <circle cx={c} cy={c} r={r} fill={u.side === 'party' ? 'var(--pc)' : 'var(--foe)'} stroke={picked ? 'var(--accent)' : '#10151d'} strokeWidth={picked ? 3 : 1} />
       {f > 0 && <path d={`M${c} ${c - r}A${r} ${r} 0 ${f > 0.5 ? 1 : 0} 1 ${c + r * Math.cos(a)} ${c + r * Math.sin(a)}`} fill="none" strokeWidth="3" stroke={f > 0.5 ? '#7be0b5' : f > 0.25 ? '#ffd166' : '#ff7a5c'} />}
       <text x={c} y={c + 4} textAnchor="middle" fontWeight="700" style={{ fontSize: size > S ? 13 : 9 }}>{letters(u)}</text>
-      <text className="name" x={c} y={size + 8} textAnchor="middle">{u.name.length > 16 ? `${u.name.slice(0, 15)}…` : u.name}</text>
+      <text className="name" x={nx} y={ny} textAnchor="middle">{name}</text>
     </g>
   );
 }
@@ -54,7 +57,7 @@ export function FieldEditor({ battle, onChange }: { battle: Battle; onChange: (b
       <p className="muted small" style={{ margin: 0 }}>{picked ? `Tap the square where ${battle.units.find((u) => u.id === picked)?.name ?? 'it'} starts.` : 'Tap a square to add or remove a wall. Tap a token, then a square, to move it. Each square is 5 feet.'}</p>
       <svg className="board edit" data-testid="arena-field" viewBox={`0 0 ${cols * S} ${rows * S}`} role="img" aria-label="The battlefield" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), k = Math.min(r.width / (cols * S), r.height / (rows * S)); const x = Math.floor((e.clientX - r.left - (r.width - cols * S * k) / 2) / k / S), y = Math.floor((e.clientY - r.top - (r.height - rows * S * k) / 2) / k / S); if (x >= 0 && y >= 0 && x < cols && y < rows) tap(x, y); }}>
         <Ground field={battle.field} />
-        {spots.map(({ u, x, y }) => <Token key={u.id} u={u} s={{ x, y, hp: u.hp }} picked={u.id === picked} />)}
+        {spots.map(({ u, x, y }) => <Token key={u.id} u={u} field={battle.field} s={{ x, y, hp: u.hp }} picked={u.id === picked} />)}
       </svg>
       <div className="row arena-form" style={{ gap: 10 }}>
         <label>Squares across<input className="input" type="number" min={6} max={60} value={cols} onChange={(e) => size('cols', Number(e.target.value))} /></label>
@@ -96,7 +99,7 @@ export function Replay({ battle, film }: { battle: Battle; film: Film }) {
           <Ground field={battle.field} />
           {w && e.kind === 'pulse' && ws && <circle cx={mid(w, ws)[0]} cy={mid(w, ws)[1]} r={((e.amount ?? 0) / 5 + (w.size ?? 1) / 2) * S} fill="var(--foe)" fillOpacity=".2" stroke="var(--foe)" />}
           {w && e.kind === 'move' && e.path && <path d={`M${e.path.map(([x, y]) => mid(w, { x, y }).join(' ')).join('L')}`} fill="none" stroke="#f3eefb" strokeOpacity=".5" strokeWidth="2" strokeDasharray="3 4" />}
-          {battle.units.map((u) => s[u.id] && !(u.side === 'foe' && s[u.id].hp <= 0) && <Token key={u.id} u={u} s={s[u.id]} />)}
+          {battle.units.map((u) => s[u.id] && !(u.side === 'foe' && s[u.id].hp <= 0) && <Token key={u.id} u={u} field={battle.field} s={s[u.id]} />)}
           {w && ws && t && ts && t !== w && <path d={`M${mid(w, ws).join(' ')}L${mid(t, ts).join(' ')}`} stroke={e.kind === 'hit' ? '#ffd166' : e.kind === 'stopped' ? '#ff7a5c' : '#b9aecb'} strokeWidth="2" strokeDasharray={e.kind === 'hit' ? undefined : '4 4'} />}
           {t && ts && word && <text x={mid(t, ts)[0]} y={mid(t, ts)[1] - ((t.size ?? 1) * S) / 2 - 4} textAnchor="middle" style={{ fontSize: 15, fontWeight: 700, paintOrder: 'stroke', stroke: '#0f131b', strokeWidth: 4 }}>{word}</text>}
         </svg>
@@ -108,7 +111,7 @@ export function Replay({ battle, film }: { battle: Battle; film: Film }) {
         <button className="btn small" aria-label="Step back" onClick={() => go(safe - 1)}><i className="fa-solid fa-backward-step" /></button>
         <button className="btn small" aria-label="Step forward" onClick={() => go(safe + 1)}><i className="fa-solid fa-forward-step" /></button>
         <label className="small row" style={{ gap: 6 }}>Speed <select className="input" value={speed} onChange={(x) => setSpeed(Number(x.target.value))}><option value={0.5}>Slow</option><option value={1}>Normal</option><option value={2.5}>Fast</option><option value={6}>Very fast</option></select></label>
-        <span className="small" aria-live="polite">Round {e.round}: {e.text}</span>
+        <span className="small" aria-live="polite">{e.kind === 'round' ? e.text : `Round ${e.round}: ${e.text}`}</span>
       </div>
     </div>
   );

@@ -29,7 +29,7 @@ export function RangeChart({ s, goal }: { s: Sweep; goal: number }) {
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`How often the party wins as ${s.label.toLowerCase()} goes from ${lo} to ${hi}`} onPointerLeave={() => setAt(null)}
         onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W; setAt(s.points.reduce((b, p, i) => (Math.abs(x(p.value) - px) < Math.abs(x(s.points[b].value) - px) ? i : b), 0)); }}>
         {[0, 25, 50, 75, 100].map((p) => <g key={p}><path d={`M${L} ${y(p)}H${W - R}`} stroke="var(--line)" /><text x={L - 7} y={y(p) + 4} textAnchor="end">{p}%</text></g>)}
-        <path d={`M${L} ${y(goal)}H${W - R}`} stroke="var(--accent)" strokeDasharray="5 4" /><text x={W - R} y={y(goal) - 5} textAnchor="end">Goal {goal}%</text>
+        <path d={`M${L} ${y(goal)}H${W - R}`} stroke="var(--accent)" strokeDasharray="5 4" /><text x={W - R} y={y(goal) - 5} textAnchor="end" style={{ paintOrder: 'stroke', stroke: 'var(--panel)', strokeWidth: 5 }}>{`Goal ${goal}%`}</text>
         {s.now >= lo && s.now <= hi && <g><path d={`M${x(s.now)} ${T}V${H - B}`} stroke="var(--muted)" strokeDasharray="2 3" /><text x={x(s.now)} y={T - 5} textAnchor="middle">now {s.now}</text></g>}
         {on && <path d={`M${x(on.value)} ${T}V${H - B}`} stroke="var(--text)" />}
         <path d={s.points.map((p, i) => `${i ? 'L' : 'M'}${x(p.value)} ${y(p.win)}`).join('')} fill="none" stroke="var(--win)" strokeWidth="2" />
