@@ -62,6 +62,31 @@ try {
   await page.waitForURL(/\/gm\/sessionlog\?draft=/, { timeout: 8000 }).catch(() => problems.push('Edit the recap did not open the draft on Recaps'));
   check(await shows(page.getByTestId('session-ending')), 'no ending notice on Recaps');
   check(await shows(page.getByTestId('approve-recap'), 30_000), 'the drafted recap did not open');
+  // Another draft of the same session asks first.
+  await page.getByRole('button', { name: 'Draft a summary' }).click();
+  check(await shows(page.getByTestId('draft-exists')), 'a second draft of the same session did not ask first');
+  await page.getByTestId('draft-exists').getByRole('button', { name: 'Open it' }).click();
+  // A model at work, then one that failed: the GM can go on by hand, stop it, or ask again.
+  let fake = { writing: { step: 'summary', since: new Date(Date.now() - 65_000).toISOString() } };
+  await page.route(/\/sessionlog\/drafts\/sld_[^/]+$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const r = await route.fetch(); return route.fulfill({ response: r, json: { ...(await r.json()), ...fake } });
+  });
+  await page.reload();
+  check(await shows(page.getByTestId('stop-model')), 'the draft does not show the model at work');
+  check(await page.getByTestId('approve-recap').isEnabled(), 'the recap cannot be approved while the model writes');
+  const box = page.getByLabel(/^Summary \(Markdown\)/);
+  await box.fill('Typed by hand.');
+  check(await page.getByRole('button', { name: 'Save as new version' }).isEnabled(), 'the recap cannot be edited while the model writes');
+  await shot(page, '9-model-writing.png');
+  fake = { writing: null, usedModel: false, modelError: 'The model gave no answer in 5 minutes. It may be busy, or still loading.' };
+  await page.getByTestId('stop-model').click();
+  check(await shows(page.getByTestId('write-again')), 'a model that failed does not offer to ask again');
+  check(await box.inputValue() === 'Typed by hand.', 'a reload took the text the GM was typing');
+  await shot(page, '10-model-failed.png');
+  await page.unroute(/\/sessionlog\/drafts\/sld_[^/]+$/);
+  await page.reload();
+  check(await shows(page.getByTestId('approve-recap')), 'the draft did not open again');
   check(await page.getByText('drafted when the session ended').isVisible().catch(() => false), 'the open draft is not the one drafted at the end');
   await shot(page, '2-recaps-ending.png');
   await page.getByTestId('approve-recap').click();

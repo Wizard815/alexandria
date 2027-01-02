@@ -4,6 +4,7 @@ import type { Deps } from '../../app.ts';
 import type { DB } from '../../core/db.ts';
 import { all, hasTable, one } from '../../core/db.ts';
 import { chat, chatJson, ModelUnavailable, type ChatMessage } from '../../core/ai.ts';
+import { writingState } from './writing.ts';
 import { HttpError, parseJson } from '../../core/util.ts';
 import { names } from '../../routes/_shared.ts';
 import { formatDate, getCalendar, getClock } from '../clock/api.ts';
@@ -160,8 +161,6 @@ export function gmNotes(g: Gathered): string {
 
 const SYSTEM = `You write session summaries for a tabletop role-playing campaign, for the players to read. Use ONLY the material given. Write Markdown with exactly these sections, as "## " headings: ${SECTIONS.join(', ')}. Be brief and concrete. Do not invent events, names or secrets.`;
 
-export interface Drafted { markdown: string; proposal: DateProposal | null; usedModel: boolean }
-
 export function cleanProposal(p: any): DateProposal | null {
   if (!p || typeof p !== 'object') return null;
   const minutes = Number(p.minutes);
@@ -180,32 +179,28 @@ export function cleanProposal(p: any): DateProposal | null {
   return out;
 }
 
-/** Ask the model for a summary and a date proposal; fall back to the skeleton. */
-export async function draftSummary(d: Deps, g: Gathered): Promise<Drafted> {
-  const mat = material(g);
-  let markdown = '';
-  let usedModel = false;
-  try {
-    const r = await chat(d, 'chat', { messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: mat }], temperature: 0.3, noThink: true });
-    if (r.content.trim()) { markdown = r.content.trim() + '\n'; usedModel = true; }
-  } catch (e) {
-    if (!(e instanceof ModelUnavailable)) throw e;
-  }
-  if (!markdown) return { markdown: skeleton(g), proposal: null, usedModel: false };
-  const msgs: ChatMessage[] = [
-    { role: 'system', content: 'From this session material, propose how much in-world time passed. Answer with JSON only: {"minutes": whole number of minutes, "reason": short text, "travel": {"from": place, "to": place, "days": number, "route": text} (only if the party travelled), "rests": [{"kind": "short" or "long", "minutesIn": minutes from the start}] (only if they rested)}. If you cannot tell, answer {"minutes": 0}.' },
-    { role: 'user', content: mat },
-  ];
-  const proposal = cleanProposal(await chatJson(d, 'chat', msgs, undefined, { noThink: true }));
-  return { markdown, proposal, usedModel };
+/** The model's summary. Throws when it gives none. */
+export async function modelSummary(d: Deps, g: Gathered, signal?: AbortSignal): Promise<string> {
+  const r = await chat(d, 'chat', { messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: material(g) }], temperature: 0.3, noThink: true }, signal);
+  if (!r.content.trim()) throw new Error('The model sent an empty answer.');
+  return r.content.trim() + '\n';
 }
 
-export async function reviseSummary(d: Deps, markdown: string, instruction: string): Promise<string> {
+/** How much in-world time passed, as the model sees it, or null. */
+export async function dateProposal(d: Deps, g: Gathered, signal?: AbortSignal): Promise<DateProposal | null> {
+  const msgs: ChatMessage[] = [
+    { role: 'system', content: 'From this session material, propose how much in-world time passed. Answer with JSON only: {"minutes": whole number of minutes, "reason": short text, "travel": {"from": place, "to": place, "days": number, "route": text} (only if the party travelled), "rests": [{"kind": "short" or "long", "minutesIn": minutes from the start}] (only if they rested)}. If you cannot tell, answer {"minutes": 0}.' },
+    { role: 'user', content: material(g) },
+  ];
+  return cleanProposal(await chatJson(d, 'chat', msgs, signal, { noThink: true }));
+}
+
+export async function reviseSummary(d: Deps, markdown: string, instruction: string, signal?: AbortSignal): Promise<string> {
   try {
     const r = await chat(d, 'chat', { messages: [
       { role: 'system', content: `${SYSTEM} You are given a draft and an instruction from the GM. Return the full revised summary only.` },
       { role: 'user', content: `DRAFT:\n${markdown}\n\nINSTRUCTION:\n${instruction}` },
-    ], temperature: 0.3, noThink: true });
+    ], temperature: 0.3, noThink: true }, signal);
     if (!r.content.trim()) throw new HttpError(502, 'The model sent an empty answer');
     return r.content.trim() + '\n';
   } catch (e) {
@@ -229,6 +224,8 @@ export function draftOut(db: DB, r: any, withVersions = false) {
   const base = {
     id: r.id, title: r.title, audioSessionId: r.audio_session_id, from: r.from_at, to: r.to_at,
     version: r.current_version, markdown: cur?.markdown ?? '', gmNotes: r.gm_notes, usedModel: r.used_model === 1,
+    // What the model is doing to this draft now, and why it gave nothing the last time (writing.ts).
+    writing: writingState(r.id), modelError: (r.model_error ?? null) as string | null,
     proposal: parseJson<DateProposal | null>(r.proposal, null), dateStatus: r.date_status as string,
     dateApplied: parseJson<any>(r.date_applied, null), entryId: r.entry_id as string | null,
     timeline: labelled(db, r.world_id, r.timeline), worldStart: r.world_start_minutes as number,

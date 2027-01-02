@@ -13,7 +13,8 @@ import { addEvent, advance, deleteEvent, formatDate, getCalendar, getClock, upda
 import type { Feature } from '../types.ts';
 import { cleanProposal, draftOut, entryOut, reviseSummary, type DateProposal } from './api.ts';
 import { CLOSING_SCHEMA, approveAsIs, approveDraft, closingState, closingMigrate, startClosing } from './closing.ts';
-import { createDraft } from './drafts.ts';
+import { keepModelText, startDraft, writeAgain } from './drafts.ts';
+import { GaveUp, limited, stopWriting, whileWorking, writingState } from './writing.ts';
 import { WRAP_SCHEMA, addWrapNote, checkWrapNotes, dropWrapNote, editWrapNote, wrapUp } from './wrapup.ts';
 import { fullLeakCheck, leakCheck, rareTermCheck } from './leak.ts';
 import { buildTimeline, cleanTimeline, readTimeline, sortItems, type TimelineItem } from './timeline.ts';
@@ -84,6 +85,7 @@ const feature: Feature = {
       if (!cols.includes('timeline')) db.exec(`ALTER TABLE ${t} ADD COLUMN timeline TEXT NOT NULL DEFAULT '[]'`);
     }
     const cols = all<{ name: string }>(db, 'PRAGMA table_info(sessionlog_drafts)').map((c) => c.name);
+    if (!cols.includes('model_error')) db.exec('ALTER TABLE sessionlog_drafts ADD COLUMN model_error TEXT');
     if (!cols.includes('approved_at')) db.exec('ALTER TABLE sessionlog_drafts ADD COLUMN approved_at TEXT');
     closingMigrate(db);
   },
@@ -116,7 +118,7 @@ const feature: Feature = {
       else d.hub.emit(worldId, 'sessionlog', { action, entry: { id: row.id } }, (v) => v.role !== 'gm');
     };
 
-    const approve = (worldId: string, row: any, by: string) => approveDraft(d, worldId, row.id, by);
+    const approve = (worldId: string, row: any, by: string) => { stopWriting(row.id); return approveDraft(d, worldId, row.id, by); };
 
     // ---- the ending session (GM only) ----
     r.get('/closing', requireGM, (_req, res) => res.json(closingState(db, ctx(res).world.id)));
@@ -165,13 +167,15 @@ const feature: Feature = {
     // ---- drafts (GM only) ----
     r.get('/drafts', requireGM, (_req, res) => {
       const rows = all<any>(db, 'SELECT * FROM sessionlog_drafts WHERE world_id = ? ORDER BY created_at DESC', ctx(res).world.id);
-      res.json(rows.map((x) => { const o = draftOut(db, x); return { id: o.id, title: o.title, version: o.version, dateStatus: o.dateStatus, entryId: o.entryId, approvedAt: o.approvedAt, usedModel: o.usedModel, createdAt: o.createdAt, updatedAt: o.updatedAt }; }));
+      res.json(rows.map((x) => { const o = draftOut(db, x); return { id: o.id, title: o.title, version: o.version, dateStatus: o.dateStatus, entryId: o.entryId, approvedAt: o.approvedAt, usedModel: o.usedModel, writing: o.writing, from: o.from, to: o.to, createdAt: o.createdAt, updatedAt: o.updatedAt }; }));
     });
 
     r.post('/drafts', requireGM, async (req, res) => {
       const c = ctx(res);
       const title = typeof req.body?.title === 'string' && req.body.title.trim() ? str(req.body.title, 'title', { max: 200 }) : 'Session summary';
-      const did = await createDraft(d, c.world.id, req.body ?? {}, title, me(res));
+      const { id: did, done } = startDraft(d, c.world.id, req.body ?? {}, title, me(res));
+      // background: the draft is there now, from the data, and the model's text follows with a 'sessionlog' event.
+      if (req.body?.background === true) done.catch((e) => console.error('session log: drafting failed', e?.message ?? e)); else await done;
       audit(db, c.world.id, me(res), 'sessionlog.draft', did);
       res.status(201).json(draftOut(db, draftRow(c.world.id, did), true));
     });
@@ -188,6 +192,7 @@ const feature: Feature = {
 
     r.delete('/drafts/:id', requireGM, (req, res) => {
       const row = draftRow(ctx(res).world.id, String(req.params.id));
+      stopWriting(row.id);
       run(db, 'DELETE FROM sessionlog_drafts WHERE id = ?', row.id);
       res.json({ ok: true });
     });
@@ -197,9 +202,33 @@ const feature: Feature = {
       const row = draftRow(c.world.id, String(req.params.id));
       const instruction = str(req.body?.instruction, 'instruction', { max: 2000 });
       const cur = draftOut(db, row).markdown;
-      const next = await reviseSummary(d, cur, instruction);
-      addVersion(row.id, next, `revised: ${instruction.slice(0, 80)}`, me(res));
+      const changed = () => d.hub.emit(c.world.id, 'sessionlog', { action: 'drafted', draftId: row.id }, gmOnly);
+      try {
+        await whileWorking(row.id, 'revise', async () => {
+          changed();
+          const next = await limited(d, row.id, 'revise', (signal) => reviseSummary(d, cur, instruction, signal));
+          keepModelText(d, row.id, row.current_version, next, `revised: ${instruction.slice(0, 80)}`, me(res));
+        });
+      } catch (e) {
+        if (e instanceof GaveUp) throw new HttpError(e.stopped ? 409 : 504, `${e.message} The recap is as it was.`);
+        throw e;
+      } finally { changed(); }
       res.json(draftOut(db, draftRow(c.world.id, row.id), true));
+    });
+
+    // Stop the model on this draft: what is written so far stays, and the GM goes on by hand.
+    r.post('/drafts/:id/stop', requireGM, (req, res) => {
+      const row = draftRow(ctx(res).world.id, String(req.params.id));
+      res.json({ stopped: stopWriting(row.id) });
+    });
+
+    // Ask the model (again) to write this draft, in the background, as a new version.
+    r.post('/drafts/:id/write', requireGM, (req, res) => {
+      const row = draftRow(ctx(res).world.id, String(req.params.id));
+      if (writingState(row.id)) throw new HttpError(409, 'The model is already working on this recap.');
+      if (row.entry_id) throw new HttpError(409, 'This recap is published. Make a new draft instead.');
+      writeAgain(d, row).catch((e) => console.error('session log: drafting failed', e?.message ?? e));
+      res.status(202).json(draftOut(db, draftRow(row.world_id, row.id), true));
     });
 
     r.post('/drafts/:id/restore', requireGM, (req, res) => {

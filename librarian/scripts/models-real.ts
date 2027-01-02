@@ -131,7 +131,9 @@ await step('minerva', async () => {
 await step('session-summary', async () => { const r = await sum.updateSummary(d, W, SID, 'party', { force: true }); return { ...r, text: one<any>(d.db, "SELECT text FROM audio_summaries WHERE session_id = ? AND audience = 'party'", SID)?.text }; });
 await step('session-log', async () => {
   const range = slog.resolveRange(d.db, W, { audioSessionId: SID });
-  return (await slog.draftSummary(d, slog.gather(d.db, W, range)));
+  const g = slog.gather(d.db, W, range);
+  const markdown = await slog.modelSummary(d, g).catch(() => '');
+  return { markdown: markdown || slog.skeleton(g), proposal: await slog.dateProposal(d, g), usedModel: !!markdown };
 });
 await step('encounter', async () => enc.draftEncounter(d, `a nervous river smuggler near ${titles[0]} who knows about the red sigil`, world.name));
 await step('template', async () => tpl.draftTemplate(d, 'generator' as any, 'a tavern generator: name, owner, a rumour, a house drink and a hook'));

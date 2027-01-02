@@ -8,7 +8,7 @@ import { useWorld, useLoad } from '../../lib/world.tsx';
 import { ErrorBox, useAction, useToast } from '../../ui/index.tsx';
 import { NoteForm, ShareAsk, useWrapUp } from './wrapup.tsx';
 
-export interface Closing { ending: boolean; since: string | null; live: boolean; waitsForRecap: boolean; draftId: string | null; drafting: boolean }
+export interface Closing { ending: boolean; since: string | null; live: boolean; waitsForRecap: boolean; draftId: string | null; drafting: boolean; modelFailed?: boolean }
 export const CLOSING_KEYS = ['session-closing', 'chat-session', 'recording', 'sessionlog'];
 
 export function useClosing() {
@@ -31,12 +31,13 @@ export function EndingNotice({ inRecaps = false, onOpen }: { inRecaps?: boolean;
   if (isGM && s && !s.ending && !s.live && shared) return <p className="small" role="status">The recap is shared with your players.</p>;
   if (!isGM || !s?.ending || s.live) return null;
   const asIs = () => act.run(async () => { const r = await w.call<{ draftId: string | null }>('POST', '/sessionlog/closing/close'); setShared(false); setAsk(r.draftId); await st.reload(); });
+  const stop = () => act.run(async () => { await w.call('POST', `/sessionlog/drafts/${s.draftId}/stop`); await st.reload(); });
   const edit = `/w/${info.slug}/gm/sessionlog${s.draftId ? `?draft=${s.draftId}` : ''}`;
   return (
     <div className="card stack tight" role="status" data-testid="session-ending" style={{ borderColor: 'var(--gold, #c9a227)' }}>
       <strong><i className="fa-solid fa-hourglass-half" aria-hidden="true" /> The session is ending</strong>
       <span className="small">
-        {s.drafting ? 'The model is drafting the recap. ' : s.draftId ? 'The model drafted the recap. ' : ''}
+        {s.drafting ? 'The model is drafting the recap. You can already open and edit what was recorded, or stop the model. ' : s.modelFailed ? "The model didn't write the recap: the draft is only what was recorded, mostly quotes. Open it to ask again or write it yourself. " : s.draftId ? 'The recap is drafted. ' : ''}
         It finishes when you approve it: edit it first, or approve the model's version as is. Then the assistants save their session cache and the
         after-session batch (search and story bible) runs. Then you can share it with your players.{s.since ? <span className="muted"> Ended {new Date(s.since).toLocaleString()}.</span> : null}
       </span>
@@ -46,6 +47,7 @@ export function EndingNotice({ inRecaps = false, onOpen }: { inRecaps?: boolean;
           ? <button type="button" className="btn primary small" onClick={() => onOpen(s.draftId!)}>Edit the recap</button>
           : !inRecaps && <Link className="btn primary small" to={edit}>{s.draftId ? 'Edit the recap' : 'Open Recaps'}</Link>}
         <button type="button" className="btn small" disabled={act.busy || s.drafting} onClick={() => void asIs()} data-testid="approve-as-is">{act.busy ? 'Approving…' : 'Approve the recap as is'}</button>
+        {s.drafting && s.draftId && <button type="button" className="btn small" disabled={act.busy} onClick={() => void stop()} data-testid="stop-drafting">Stop the model</button>}
         <button type="button" className="btn ghost small" onClick={() => { setNoting(!noting); setSaved(''); }} aria-expanded={noting} data-testid="add-next-note"><i className="fa-solid fa-note-sticky" aria-hidden="true" /> Add a note</button>
         <Link className="btn ghost small" to={`/w/${info.slug}/gm/wrapup`} data-testid="open-wrapup"><i className="fa-solid fa-up-right-from-square" aria-hidden="true" /> Open</Link>
       </div>
