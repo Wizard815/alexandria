@@ -360,11 +360,20 @@ done:
 A batch only sends what waits; with nothing waiting it makes no call. Searches
 and questions still embed their own words when asked.
 
+**Small model for a quiet night.** Give the job **Story bible, quiet night** a
+small model (Admin → Models, or `ALX_MODEL_NIGHT_URL` and
+`ALX_MODEL_NIGHT_MODEL`). The daily batch then reads the story bible with it
+when at most `modelsBigAt` pages changed, so the big story bible model is not
+loaded for a small edit. More pages than that, the after-session batch and
+**Update now** use the Story bible model. With no quiet night model, every batch
+uses the Story bible model.
+
 | World setting | Values | Default |
 |---|---|---|
 | `embedRuns` | `session`, `always` (the old behaviour: whenever pages wait), `off` (never by itself, not in batches either) | `session` |
 | `bibleRuns` | the same, for the story bible | `session` |
 | `modelsDaily` | `"HH:MM"` (24-hour, server time) or `"off"` | `"04:00"` |
+| `modelsBigAt` | changed pages the quiet night model may still read | `40` |
 
 `GET /api/worlds/:w/search/schedule` (GM) shows the settings, what waits, and
 the last batch. `POST /api/worlds/:w/search/catch-up` sends what waits now.

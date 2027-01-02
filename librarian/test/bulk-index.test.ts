@@ -428,3 +428,26 @@ test('TestBulk_OutsideASessionNothingIsSentUntilOneBatch', async () => {
   await h.ok('PATCH', `/api/worlds/${h.world}/settings`, { embedRuns: 'always' });
   assert.equal(mayEmbed(h.deps.db, h.world), true);
 });
+
+test('TestBulk_TheDailyBatchUsesTheSmallModelOnlyWhenLittleChanged', async () => {
+  const { catchUp } = await import('../src/features/search/schedule.ts');
+  const { run } = await import('../src/core/db.ts');
+  const models: string[] = [];
+  const h = await boot('night', { ALX_MODEL_NIGHT_URL: 'http://night/v1', ALX_MODEL_NIGHT_MODEL: 'fake-small' });
+  const inner = h.deps.fetch!;
+  h.deps.fetch = (async (url: any, init?: any) => { if (String(url).endsWith('/chat/completions')) models.push(JSON.parse(init.body).model); return inner(url, init); }) as typeof fetch;
+  const settle = async () => { for (let i = 0; i < 200 && h.deps.jobs.running('index-build', h.world); i++) await sleep(20); };
+  const write = (n: string) => h.deps.library.save(h.world, { path: `${n}.md`, title: n, body: `${n} is a quiet place by the sea, known for ${n}.`, visibility: 'party' }, null);
+  const limit = (n: number) => run(h.deps.db, 'UPDATE worlds SET settings = ? WHERE id = ?', JSON.stringify({ modelsBigAt: n }), h.world);
+  const batch = async (reason: 'daily' | 'manual') => { models.length = 0; catchUp(h.deps, h.world, reason); await settle(); return [...new Set(models)]; };
+
+  await batch('manual'); // whatever the world started with is read
+  limit(1);
+  write('Alder');
+  assert.deepEqual(await batch('daily'), ['fake-small'], 'one changed page: the small model');
+  assert.deepEqual(await batch('daily'), [], 'nothing changed: no model call');
+  write('Birch'); write('Cedar');
+  assert.deepEqual(await batch('daily'), ['fake-chat'], 'more than the limit: the story bible model');
+  write('Dogwood');
+  assert.deepEqual(await batch('manual'), ['fake-chat'], 'only the daily batch uses the small model');
+});
